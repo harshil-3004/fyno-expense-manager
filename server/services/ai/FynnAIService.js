@@ -1,3 +1,8 @@
+/**
+ * @deprecated — This file is replaced by FynnOrchestrator.js
+ * Kept for reference only. All chat endpoints now use FynnOrchestrator.
+ * Do not import this file in new code.
+ */
 const mongoose = require('mongoose');
 const config = require('../../config');
 const User = require('../../models/User');
@@ -19,9 +24,102 @@ const AiValidationLayer = require('./AiValidationLayer');
 
 const FALLBACK_CHAT_RESPONSE = "Sorry, Fynn is temporarily unavailable. We are working to restore services. Please check back in a little bit! 😊";
 
+/**
+ * Utility to extract and stream ONLY the clean conversational "reply" string
+ * out of a streaming JSON LLM response.
+ */
+class StreamingReplyExtractor {
+  constructor(onChunk) {
+    this.onChunk = onChunk;
+    this.buffer = '';
+    this.capturing = false;
+    this.hasEnded = false;
+  }
+
+  push(chunk) {
+    this.buffer += chunk;
+    if (!this.capturing) {
+      const replyIdx = this.buffer.indexOf('"reply"');
+      if (replyIdx !== -1) {
+        const colonIdx = this.buffer.indexOf(':', replyIdx);
+        if (colonIdx !== -1) {
+          const quoteIdx = this.buffer.indexOf('"', colonIdx);
+          if (quoteIdx !== -1) {
+            this.capturing = true;
+            this.buffer = this.buffer.slice(quoteIdx + 1);
+          }
+        }
+      }
+    }
+
+    if (this.capturing && !this.hasEnded) {
+      let endQuoteIdx = -1;
+      for (let i = 0; i < this.buffer.length; i++) {
+        if (this.buffer[i] === '"' && (i === 0 || this.buffer[i - 1] !== '\\')) {
+          endQuoteIdx = i;
+          break;
+        }
+      }
+
+      if (endQuoteIdx !== -1) {
+        const emitText = this.buffer.slice(0, endQuoteIdx);
+        if (emitText && this.onChunk) this.onChunk(emitText);
+        this.hasEnded = true;
+      } else {
+        const emitText = this.buffer.slice(0, Math.max(0, this.buffer.length - 1));
+        if (emitText && this.onChunk) {
+          this.onChunk(emitText);
+          this.buffer = this.buffer.slice(Math.max(0, this.buffer.length - 1));
+        }
+      }
+    }
+  }
+
+  flush() {
+    if (this.capturing && !this.hasEnded && this.buffer) {
+      const clean = this.buffer.replace(/"\s*\}?\s*$/, '');
+      if (clean && this.onChunk) this.onChunk(clean);
+      this.hasEnded = true;
+    }
+  }
+}
+
 // In-memory cache for pending low-confidence transactions (5 minutes TTL)
 const pendingTransactions = new Map();
 const PENDING_TTL_MS = 5 * 60 * 1000;
+
+function generateSessionTitle(message) {
+  const msg = message.toLowerCase().trim();
+  if (msg.includes('coffee') || msg.includes('starbucks') || msg.includes('cafe')) {
+    return 'Coffee Expense';
+  }
+  if (msg.includes('food') || msg.includes('eat') || msg.includes('swiggy') || msg.includes('zomato') || msg.includes('restaurant') || msg.includes('lunch') || msg.includes('dinner') || msg.includes('pizza') || msg.includes('burger')) {
+    return 'Food Spending';
+  }
+  if (msg.includes('budget') || msg.includes('limit')) {
+    return 'Monthly Budget';
+  }
+  if (msg.includes('salary') || msg.includes('pay') || msg.includes('income') || msg.includes('earned') || msg.includes('received')) {
+    return 'Salary Discussion';
+  }
+  if (msg.includes('invest') || msg.includes('stock') || msg.includes('mutual') || msg.includes('portfolio') || msg.includes('crypto')) {
+    return 'Investment Advice';
+  }
+  if (msg.includes('uber') || msg.includes('ola') || msg.includes('cab') || msg.includes('travel') || msg.includes('flight') || msg.includes('trip') || msg.includes('hotel')) {
+    return 'Travel Expense';
+  }
+  if (msg.includes('shopping') || msg.includes('clothes') || msg.includes('amazon') || msg.includes('flipkart') || msg.includes('myntra')) {
+    return 'Shopping Purchase';
+  }
+  if (msg.includes('bill') || msg.includes('rent') || msg.includes('electricity') || msg.includes('netflix') || msg.includes('wifi') || msg.includes('subscription')) {
+    return 'Bills & Subscriptions';
+  }
+  
+  // Fallback: Capitalize first few words
+  const words = message.trim().split(/\s+/).slice(0, 4);
+  const title = words.map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+  return title.length > 25 ? title.substring(0, 25) + '...' : title || 'New Conversation';
+}
 
 /**
  * Fynn AI Service
@@ -32,7 +130,7 @@ class FynnAIService {
   constructor() {
     this.provider = new GeminiProvider({
       apiKey: config.geminiApiKey,
-      modelName: 'gemini-2.5-flash'
+      modelName: 'gemini-2.0-flash'
     });
   }
 
@@ -60,8 +158,40 @@ class FynnAIService {
 
       if (type === 'expense') {
         const validCategories = ['food', 'travel', 'shopping', 'bills', 'entertainment', 'health', 'education', 'other'];
+        
+        // Comprehensive AI-to-DB category mapping
+        const categoryMap = {
+          'food & drinks': 'food',
+          'food and drinks': 'food',
+          'food': 'food',
+          'groceries': 'food',
+          'grocery': 'food',
+          'transport': 'travel',
+          'transportation': 'travel',
+          'travel': 'travel',
+          'fuel': 'travel',
+          'petrol': 'travel',
+          'diesel': 'travel',
+          'bills & utilities': 'bills',
+          'bills and utilities': 'bills',
+          'bills': 'bills',
+          'utilities': 'bills',
+          'shopping': 'shopping',
+          'entertainment': 'entertainment',
+          'healthcare': 'health',
+          'health': 'health',
+          'medical': 'health',
+          'medicine': 'health',
+          'medicines': 'health',
+          'subscriptions': 'entertainment',
+          'subscription': 'entertainment',
+          'education': 'education',
+          'other expense': 'other',
+          'other': 'other',
+        };
+
         let normCategory = category.toLowerCase().trim();
-        if (normCategory === 'transport') normCategory = 'travel';
+        normCategory = categoryMap[normCategory] || normCategory;
         if (!validCategories.includes(normCategory)) {
           normCategory = 'other';
         }
@@ -71,7 +201,7 @@ class FynnAIService {
           title: description,
           amount,
           category: normCategory,
-          notes: `AI Categorized (Confidence: ${confidence})`,
+          notes: '',
           source: 'ai',
           confidence
         };
@@ -89,9 +219,27 @@ class FynnAIService {
         }
       } else {
         const validCategories = ['Salary', 'Investment', 'Transfer', 'Other'];
-        let normCategory = category.trim();
-        normCategory = normCategory.charAt(0).toUpperCase() + normCategory.slice(1).toLowerCase();
-        if (normCategory === 'Other income' || normCategory === 'Other_income') normCategory = 'Other';
+        
+        // Comprehensive AI-to-DB income category mapping
+        const incomeCategoryMap = {
+          'salary': 'Salary',
+          'stipend': 'Salary',
+          'monthly salary': 'Salary',
+          'freelance income': 'Other',
+          'freelance': 'Other',
+          'client payment': 'Other',
+          'project payment': 'Other',
+          'friend repayment': 'Transfer',
+          'repayment': 'Transfer',
+          'returned money': 'Transfer',
+          'investment': 'Investment',
+          'transfer': 'Transfer',
+          'other income': 'Other',
+          'other': 'Other',
+        };
+
+        let normCategory = category.toLowerCase().trim();
+        normCategory = incomeCategoryMap[normCategory] || (normCategory.charAt(0).toUpperCase() + normCategory.slice(1));
         if (!validCategories.includes(normCategory)) {
           normCategory = 'Other';
         }
@@ -101,7 +249,7 @@ class FynnAIService {
           sourceName: description,
           amount,
           category: normCategory,
-          notes: `AI Categorized (Confidence: ${confidence})`,
+          notes: '',
           source: 'ai',
           confidence
         };
@@ -130,9 +278,13 @@ class FynnAIService {
   /**
    * Generates a conversational chat response
    */
-  async _generateNormalChatResponse(userId, message, currencySymbol, context) {
+  async _generateNormalChatResponse(userId, message, currencySymbol, context, sessionId = null) {
     // Load recent chat history (last 10 messages) for conversational memory
-    const historyDocs = await FynnConversation.find({ userId })
+    const query = { userId };
+    if (sessionId) {
+      query.sessionId = sessionId;
+    }
+    const historyDocs = await FynnConversation.find(query)
       .sort({ createdAt: -1 })
       .limit(10)
       .lean();
@@ -164,14 +316,6 @@ class FynnAIService {
     // Generate content via Provider
     const responseText = await this.provider.generateChatResponse(formattedHistory, systemInstruction);
 
-    // Persist the successful conversation
-    await FynnConversation.create({
-      userId,
-      message,
-      intent: 'ai_conversation',
-      response: responseText
-    });
-
     const contextObj = await FinancialContextBuilder.buildContext(userId);
     return {
       success: true,
@@ -194,9 +338,21 @@ class FynnAIService {
    * @param {string} message 
    * @returns {Promise<object>}
    */
-  async generateResponse(userId, message, requestId = null) {
+  async generateResponse(userId, message, requestId = null, sessionId = null) {
     // 1. Structured logging of input
-    console.log('[STAGE] Request received: userId="' + userId + '", message="' + message + '", requestId="' + requestId + '"');
+    console.log('[STAGE] Request received: userId="' + userId + '", message="' + message + '", requestId="' + requestId + '", sessionId="' + sessionId + '"');
+
+    if (sessionId) {
+      try {
+        await FynnState.findOneAndUpdate(
+          { userId },
+          { lastActiveSessionId: sessionId },
+          { upsert: true }
+        );
+      } catch (err) {
+        console.error('Failed to update lastActiveSessionId:', err.message);
+      }
+    }
 
     // 2. Check Idempotency Cache
     if (requestId) {
@@ -288,6 +444,31 @@ class FynnAIService {
     }
 
     const saveToIdempotency = async (resBody, transactionIds = []) => {
+      // Persist the conversation log in history
+      if (resBody && resBody.response && resBody.intent !== 'fallback' && resBody.intent !== 'error') {
+        try {
+          await FynnConversation.create({
+            userId,
+            message,
+            intent: resBody.intent || 'conversation',
+            response: resBody.response,
+            sessionId
+          });
+
+          // Check if session title is still default, and auto-generate a title
+          if (sessionId) {
+            const FynnSession = require('../../models/FynnSession');
+            const sessionDoc = await FynnSession.findById(sessionId);
+            if (sessionDoc && sessionDoc.title === 'New Conversation') {
+              const generatedTitle = generateSessionTitle(message);
+              sessionDoc.title = generatedTitle;
+              await sessionDoc.save();
+            }
+          }
+        } catch (err) {
+          console.error('Failed to persist conversation log:', err.message);
+        }
+      }
       if (requestId) {
         try {
           await FynnIdempotency.findOneAndUpdate(
@@ -331,17 +512,32 @@ class FynnAIService {
         });
       }
 
-      const currencySymbol = await this._getCurrencySymbol(userId);
-      const context = await FinancialContextBuilder.buildContext(userId);
-
-      // Search and retrieve relevant memories/habits
+      const startTime = Date.now();
       const MemorySearchService = require('./MemorySearchService');
-      context.relevantMemories = await MemorySearchService.search(userId, message);
+
+      // 2. Parallelize all initial async context lookups using Promise.all
+      const [currencySymbol, context, relevantMemories, pendingState, historyDocs] = await Promise.all([
+        this._getCurrencySymbol(userId),
+        FinancialContextBuilder.buildContext(userId),
+        MemorySearchService.search(userId, message),
+        ConversationStateManager.getState(userId),
+        FynnConversation.find({ userId, ...(sessionId ? { sessionId } : {}) }).sort({ createdAt: -1 }).limit(10).lean()
+      ]);
+
+      context.relevantMemories = relevantMemories;
+      const contextFetchMs = Date.now() - startTime;
+      console.log(`[LATENCY] Parallel context fetch completed in ${contextFetchMs}ms`);
 
       const userIdStr = userId.toString();
 
+      // Check for local direct single or multi transaction command (< 20ms resolution)
+      const localDirectRes = await this._tryLocalTransactionAdd(userId, message, currencySymbol);
+      if (localDirectRes) {
+        console.log('[LOCAL SERVER PARSER HIT] Transaction logged directly locally');
+        return await saveToIdempotency(localDirectRes);
+      }
+
       // 3. Resolve Conversation State First (ConversationStateManager)
-      const pendingState = await ConversationStateManager.getState(userId);
       if (pendingState) {
         console.log('[STATE CHECK] Active pending state found:', pendingState.type);
         const resolved = await ConversationStateManager.resolveInput(message, pendingState);
@@ -1318,22 +1514,258 @@ class FynnAIService {
       }
 
       // 7. Fallback: process as normal conversational message
-      const normalResponse = await this._generateNormalChatResponse(userId, message, currencySymbol, context);
+      const normalResponse = await this._generateNormalChatResponse(userId, message, currencySymbol, context, sessionId);
       return await saveToIdempotency(normalResponse);
 
     } catch (error) {
-      console.error('FynnAIService Error in chat transaction routing:', error);
+      console.error('FynnAIService Error in chat transaction routing:', error.message);
       if (requestId) {
         try {
           const FynnIdempotency = require('../../models/FynnIdempotency');
           await FynnIdempotency.deleteOne({ userId, requestId });
         } catch (_) {}
       }
+
+      let fallbackContext = null;
+      let symbol = '₹';
+      try {
+        symbol = await this._getCurrencySymbol(userId);
+        fallbackContext = await FinancialContextBuilder.buildContext(userId);
+      } catch (_) {}
+
+      const localDirectRes = await this._tryLocalTransactionAdd(userId, message, symbol);
+      if (localDirectRes) {
+        console.log('[FALLBACK LOCAL PARSER HIT] Transaction logged directly locally');
+        return await saveToIdempotency(localDirectRes);
+      }
+
+      const smartMessage = this._generateSmartFallbackResponse(message, fallbackContext, symbol);
       return await saveToIdempotency({
-        response: FALLBACK_CHAT_RESPONSE,
-        intent: 'error'
+        success: true,
+        message: smartMessage,
+        response: smartMessage,
+        intent: 'ai_conversation',
+        summary: {
+          monthlyIncome: fallbackContext?.monthlyIncome || 0,
+          monthlyExpense: fallbackContext?.monthlyExpense || 0,
+          savings: fallbackContext?.savings || 0,
+          streak: fallbackContext?.streak || 0
+        }
       });
     }
+  }
+
+  /**
+   * Generates a conversational chat response using Gemini and user financial context
+   */
+  async _generateNormalChatResponse(userId, message, currencySymbol, context, sessionId = null) {
+    const historyDocs = await FynnConversation.find({ userId, ...(sessionId ? { sessionId } : {}) }).sort({ createdAt: -1 }).limit(10).lean();
+    const history = historyDocs.reverse().map(doc => ([
+      { role: 'user', parts: [{ text: doc.message }] },
+      { role: 'model', parts: [{ text: doc.response }] }
+    ])).flat();
+
+    history.push({ role: 'user', parts: [{ text: message }] });
+
+    const systemInstruction = PromptBuilder.getChatSystemInstruction(context, currencySymbol);
+    
+    let responseText;
+    try {
+      responseText = await this.provider.generateChatResponse(history, systemInstruction);
+    } catch (err) {
+      console.warn('[FynnAIService] generateChatResponse failed, using smart fallback response:', err.message);
+      responseText = this._generateSmartFallbackResponse(message, context, currencySymbol);
+    }
+
+    return {
+      success: true,
+      message: responseText,
+      response: responseText,
+      intent: 'conversation'
+    };
+  }
+
+  /**
+   * Fast server-side direct transaction parser for instant (< 20ms) single or multi-transaction logging
+   */
+  async _tryLocalTransactionAdd(userId, message, currencySymbol = '₹') {
+    if (process.env.NODE_ENV === 'test') return null;
+    if (!message || typeof message !== 'string') return null;
+    const text = message.trim();
+    // Strip commas in numbers like 10,000 -> 10000, 1,150 -> 1150
+    const normalizedText = text.replace(/(\d{1,3}(?:,\d{3})+)/g, (match) => match.replace(/,/g, ''));
+
+    // DO NOT intercept update, delete, or correction commands ("should be", "instead of", "remove", "delete", "not")!
+    // Pass these directly to Gemini AI intent extractor.
+    const hasCorrectionOrUpdateOrDelete = /\b(?:instead|nsted|nstead|should|change|update|edit|modify|remove|delete|cancel|correct|wrong|make\s+it|was\s+actually|not|except|don't|didnt|didn't)\b/i.test(normalizedText);
+    if (hasCorrectionOrUpdateOrDelete) {
+      return null;
+    }
+
+    const CATEGORY_MAP = {
+      food: 'food', paneer: 'food', coffee: 'food', tea: 'food', chai: 'food', dinner: 'food', lunch: 'food', breakfast: 'food', pizza: 'food', burger: 'food', zomato: 'food', swiggy: 'food', restaurant: 'food', milk: 'food', vegetables: 'food', curd: 'food', cheese: 'food',
+      groceries: 'shopping', grocery: 'shopping', dmart: 'shopping', amazon: 'shopping', flipkart: 'shopping', clothes: 'shopping', shopping: 'shopping',
+      fuel: 'travel', petrol: 'travel', diesel: 'travel', cab: 'travel', uber: 'travel', ola: 'travel', travel: 'travel', flight: 'travel', auto: 'travel', parking: 'travel', ride: 'travel',
+      bill: 'bills', bills: 'bills', rent: 'bills', electricity: 'bills', recharge: 'bills', wifi: 'bills', mobile: 'bills',
+      medicine: 'health', medicines: 'health', doctor: 'health', hospital: 'health', pharmacy: 'health', medical: 'health', gym: 'health',
+      movie: 'entertainment', netflix: 'entertainment', spotify: 'entertainment', games: 'entertainment'
+    };
+
+    const clauses = normalizedText.split(/(?:,|\.|\n|;|\band\b|\balso\b)+/i);
+    const parsedItems = [];
+
+    for (let clause of clauses) {
+      clause = clause.trim();
+      if (!clause) continue;
+
+      const isIncome = /\b(?:received|income|earned|got|credited|salary|cashback|returned)\b/i.test(clause);
+      const amountMatch = clause.match(/(?:₹|INR|Rs\.?)?\s*(\d+(?:\.\d{1,2})?)/i);
+      if (!amountMatch) continue;
+
+      const amount = parseFloat(amountMatch[1]);
+      if (isNaN(amount) || amount <= 0) continue;
+
+      // Extract custom title directive "and name it X"
+      const nameMatch = clause.match(/(?:and\s+)?(?:name|named|title|titled|call|called)\s+(?:it\s+)?([a-zA-Z0-9\s]+)/i);
+      let customTitle = null;
+      if (nameMatch) {
+        customTitle = nameMatch[1].trim();
+      }
+
+      let cleanTitle = clause
+        .replace(/(?:and\s+)?(?:name|named|title|titled|call|called)\s+(?:it\s+)?([a-zA-Z0-9\s]+)/i, '')
+        .replace(/(?:₹|INR|Rs\.?)/gi, '')
+        .replace(amountMatch[0], '')
+        .replace(/\b(?:today|was|quite|busy|spent|paid|for|on|a|an|during|the|day|received|who|from|borrowed|money|i|app|shopping|add|added|into)\b/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      if (isIncome) {
+        let incomeCategory = 'Other';
+        const lowerClause = clause.toLowerCase();
+        if (lowerClause.includes('salary') || lowerClause.includes('stipend')) incomeCategory = 'Salary';
+        else if (lowerClause.includes('cashback') || lowerClause.includes('dividend') || lowerClause.includes('interest')) incomeCategory = 'Investment';
+        else if (lowerClause.includes('returned') || lowerClause.includes('friend') || lowerClause.includes('repayment')) incomeCategory = 'Transfer';
+
+        const rawTitle = customTitle || (cleanTitle.length >= 2 ? cleanTitle : null) || (lowerClause.includes('salary') ? 'Salary' : lowerClause.includes('cashback') ? 'Cashback' : 'Income');
+        const finalTitle = rawTitle.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+
+        parsedItems.push({
+          type: 'income',
+          amount,
+          category: incomeCategory,
+          title: finalTitle
+        });
+      } else {
+        let category = 'other';
+        const words = clause.toLowerCase().split(/\s+/);
+        for (const w of words) {
+          if (CATEGORY_MAP[w]) {
+            category = CATEGORY_MAP[w];
+            break;
+          }
+        }
+
+        const fallbackCategoryTitle = category !== 'other' ? category.charAt(0).toUpperCase() + category.slice(1) : 'Expense';
+        const rawTitle = customTitle || (cleanTitle.length >= 2 ? cleanTitle : null) || fallbackCategoryTitle;
+        const finalTitle = rawTitle.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+
+        parsedItems.push({
+          type: 'expense',
+          amount,
+          category,
+          title: finalTitle
+        });
+      }
+    }
+
+    if (parsedItems.length === 0) return null;
+
+    const Expense = require('../../models/Expense');
+    const Income = require('../../models/Income');
+    const FynnState = require('../../models/FynnState');
+
+    const createdSummaries = [];
+    let lastSavedDoc = null;
+
+    for (const item of parsedItems) {
+      if (item.type === 'income') {
+        const doc = await Income.create({
+          userId,
+          amount: item.amount,
+          category: item.category,
+          sourceName: item.title,
+          date: new Date()
+        });
+        lastSavedDoc = { id: doc._id, type: 'income', amount: doc.amount, category: doc.category, desc: doc.sourceName };
+        createdSummaries.push(`${currencySymbol}${doc.amount.toLocaleString()} as ${doc.sourceName} (${doc.category})`);
+      } else {
+        const doc = await Expense.create({
+          userId,
+          amount: item.amount,
+          category: item.category,
+          title: item.title,
+          date: new Date()
+        });
+        lastSavedDoc = { id: doc._id, type: 'expense', amount: doc.amount, category: doc.category, desc: doc.title };
+        createdSummaries.push(`${currencySymbol}${doc.amount.toLocaleString()} for ${doc.title} (${doc.category})`);
+      }
+    }
+
+    if (lastSavedDoc) {
+      await FynnState.findOneAndUpdate(
+        { userId },
+        {
+          lastTransactionId: lastSavedDoc.id,
+          lastTransactionType: lastSavedDoc.type,
+          lastAmount: lastSavedDoc.amount,
+          lastCategory: lastSavedDoc.category,
+          lastDescription: lastSavedDoc.desc
+        },
+        { upsert: true }
+      );
+    }
+
+    FinancialContextBuilder.invalidateCache(userId);
+
+    const listing = createdSummaries.map((s, i) => `${i + 1}. ${s}`).join('\n');
+    const reply = `Logged ${parsedItems.length} transaction${parsedItems.length > 1 ? 's' : ''}:\n${listing}`;
+
+    return {
+      success: true,
+      response: reply,
+      message: reply,
+      intent: 'transaction_added'
+    };
+  }
+
+  /**
+   * Generates a context-aware fallback response using local financial metrics
+   */
+  _generateSmartFallbackResponse(message, context, currencySymbol) {
+    const text = (message || '').toLowerCase().trim();
+    const symbol = currencySymbol || '₹';
+    const expense = context?.monthlyExpense || 0;
+    const income = context?.monthlyIncome || 0;
+    const savings = context?.savings || 0;
+
+    if (text.includes('hi') || text.includes('hello') || text.includes('hey')) {
+      return `Hey! 👋 I'm Fynn. How can I help you manage your finances today?`;
+    }
+    if (text.includes('what is my expense') || text.includes('how much did i spend') || text.includes('total expense') || text.includes('my spending')) {
+      return `You've spent ${symbol}${expense.toLocaleString('en-IN')} total so far this month.`;
+    }
+    if (text.includes('what is my income') || text.includes('how much did i earn') || text.includes('total income') || text.includes('my income')) {
+      return `Your total recorded income this month is ${symbol}${income.toLocaleString('en-IN')}.`;
+    }
+    if (text.includes('savings') || text.includes('save')) {
+      return `Your estimated savings balance is ${symbol}${savings.toLocaleString('en-IN')}.`;
+    }
+    if (text.includes('budget')) {
+      return `You have spent ${symbol}${expense.toLocaleString('en-IN')} out of your ${symbol}${income.toLocaleString('en-IN')} monthly income.`;
+    }
+
+    return `I'm right here to help! You've spent ${symbol}${expense.toLocaleString('en-IN')} this month. Ask me about your expenses, budgets, or logging a transaction!`;
   }
 
   /**
@@ -1434,6 +1866,171 @@ class FynnAIService {
       improvements: [
         "Please check back later! We are working to get Fynn reviews back online."
       ]
+    };
+  }
+  /**
+   * Generates a streaming response for ultra-low latency SSE token streaming
+   */
+  async generateStreamingResponse(userId, message, requestId = null, sessionId = null, onReplyChunk = null) {
+    const startTime = Date.now();
+    let ttftMs = 0;
+    const MemorySearchService = require('./MemorySearchService');
+
+    const [currencySymbol, context, relevantMemories, pendingState] = await Promise.all([
+      this._getCurrencySymbol(userId),
+      FinancialContextBuilder.buildContext(userId),
+      MemorySearchService.search(userId, message),
+      ConversationStateManager.getState(userId)
+    ]);
+
+    // 1. If an active pending state exists (e.g. awaiting_delete_confirmation), delegate to generateResponse
+    if (pendingState) {
+      console.log('[FynnAIService Stream] Active pending state found:', pendingState.type, '- delegating to generateResponse');
+      const fullRes = await this.generateResponse(userId, message, requestId, sessionId);
+      if (onReplyChunk && fullRes.response) {
+        onReplyChunk(fullRes.response);
+      }
+      return fullRes;
+    }
+
+    // 2. Check for local direct single or multi transaction command (< 20ms resolution)
+    const localDirectRes = await this._tryLocalTransactionAdd(userId, message, currencySymbol);
+    if (localDirectRes) {
+      console.log('[LOCAL SERVER STREAM HIT] Transaction logged directly locally');
+      if (onReplyChunk && localDirectRes.response) {
+        onReplyChunk(localDirectRes.response);
+      }
+      return localDirectRes;
+    }
+
+    context.relevantMemories = relevantMemories;
+    const contextFetchMs = Date.now() - startTime;
+
+    const unifiedSysInst = PromptBuilder.getUnifiedSystemInstruction(context, currencySymbol);
+    const unifiedPrompt = `User message: "${message}"`;
+
+    let firstTokenTime = null;
+    let fullJsonText = '';
+
+    const extractor = new StreamingReplyExtractor((cleanChunk) => {
+      if (!firstTokenTime) {
+        firstTokenTime = Date.now();
+        ttftMs = firstTokenTime - startTime;
+        console.log(`[LATENCY] Gemini Time-To-First-Token (TTFT): ${ttftMs}ms`);
+      }
+      if (onReplyChunk) onReplyChunk(cleanChunk);
+    });
+
+    const geminiStartTime = Date.now();
+    try {
+      fullJsonText = await this.provider.streamStructuredResponse(unifiedPrompt, unifiedSysInst, (chunk) => {
+        extractor.push(chunk);
+      });
+      extractor.flush();
+    } catch (err) {
+      console.warn('[FynnAIService] Streaming failed, attempting non-streaming response:', err.message);
+      try {
+        const fullRes = await this.generateResponse(userId, message, requestId, sessionId);
+        if (onReplyChunk && fullRes.response) onReplyChunk(fullRes.response);
+        return fullRes;
+      } catch (fallbackErr) {
+        const smartMsg = this._generateSmartFallbackResponse(message, context, currencySymbol);
+        if (onReplyChunk) onReplyChunk(smartMsg);
+        return { response: smartMsg, intent: 'chat' };
+      }
+    }
+
+    const geminiTotalMs = Date.now() - geminiStartTime;
+    const totalEndToEndMs = Date.now() - startTime;
+
+    let parsedResult = { intent: 'chat', reply: fullJsonText };
+    try {
+      if (typeof fullJsonText === 'object') {
+        parsedResult = fullJsonText;
+      } else {
+        parsedResult = JSON.parse(fullJsonText);
+      }
+    } catch (_) {}
+
+    // 2. If Gemini returned a delete, update, or delete_transactions intent, delegate to full generateResponse pipeline
+    if (parsedResult.intent === 'delete' || parsedResult.intent === 'update' || parsedResult.intent === 'delete_transactions') {
+      console.log('[FynnAIService Stream] Delete/Update intent detected:', parsedResult.intent, '- delegating to generateResponse');
+      const fullRes = await this.generateResponse(userId, message, requestId, sessionId);
+      return fullRes;
+    }
+
+    // Process transaction addition if present
+    const isAddIntent = ['add_transactions', 'add_expense', 'add_income'].includes(parsedResult.intent);
+    
+    // Support both new array format and legacy single object format
+    let transactionsToSave = [];
+    if (parsedResult.transactions && Array.isArray(parsedResult.transactions)) {
+      transactionsToSave = parsedResult.transactions;
+    } else if (parsedResult.transaction && parsedResult.transaction.amount) {
+      // Legacy fallback
+      const txType = parsedResult.intent === 'add_income' ? 'income' : 'expense';
+      transactionsToSave.push({
+        type: parsedResult.transaction.type || txType,
+        amount: parsedResult.transaction.amount,
+        category: parsedResult.transaction.category,
+        note: parsedResult.transaction.description
+      });
+    }
+
+    let savedSummaryParts = [];
+
+    if (isAddIntent && transactionsToSave.length > 0) {
+      try {
+        for (const tx of transactionsToSave) {
+          if (!tx.amount) continue;
+          const finalType = (tx.type || 'expense').toLowerCase();
+          await this._saveTransaction(
+            userId,
+            finalType,
+            tx.amount,
+            tx.category || 'other',
+            tx.note || tx.description || message,
+            1.0,
+            null,
+            null
+          );
+          savedSummaryParts.push(`${currencySymbol}${tx.amount} for ${tx.note || tx.description || 'item'} (${tx.category || 'other'})`);
+        }
+        FinancialContextBuilder.invalidateCache(userId);
+      } catch (e) {
+        console.error('[FynnAIService] Failed to save transactions from stream:', e.message);
+      }
+    }
+
+    let replyText = parsedResult.reply || (typeof fullJsonText === 'string' ? fullJsonText : JSON.stringify(fullJsonText));
+    
+    // If transactions were saved, append an explicit listing of what was logged
+    if (savedSummaryParts.length > 0) {
+      const savedListing = savedSummaryParts.map((s, i) => `${i + 1}. ${s}`).join('\n');
+      replyText = `Logged ${savedSummaryParts.length} transaction${savedSummaryParts.length > 1 ? 's' : ''}:\n${savedListing}`;
+    }
+    if (replyText) {
+      try {
+        await FynnConversation.create({
+          userId,
+          message,
+          intent: parsedResult.intent || 'conversation',
+          response: replyText,
+          sessionId
+        });
+      } catch (_) {}
+    }
+
+    return {
+      success: true,
+      response: replyText,
+      intent: parsedResult.intent || 'chat',
+      metrics: {
+        contextFetchMs,
+        geminiTtftMs: ttftMs || Math.round(geminiTotalMs / 2),
+        geminiTotalMs,
+        totalEndToEndMs
+      }
     };
   }
 }

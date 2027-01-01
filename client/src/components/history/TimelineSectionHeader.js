@@ -1,7 +1,7 @@
 import React, { useRef, useEffect } from 'react';
 import { View, Text, Animated, StyleSheet } from 'react-native';
 import { useTheme } from '../../theme';
-import { formatCurrency } from '../../utils/formatCurrency';
+import MoneyText from '../ui/MoneyText';
 
 const TimelineSectionHeader = ({ title, subtitle, count, totalExpense, totalIncome, currency = 'INR' }) => {
   const { colors, spacing, typography, fontSize } = useTheme();
@@ -79,16 +79,18 @@ const TimelineSectionHeader = ({ title, subtitle, count, totalExpense, totalInco
           {count} {count === 1 ? 'transaction' : 'transactions'}
         </Text>
         {hasTransactions && (
-          <Text
+          <MoneyText
+            amount={displayAmount}
+            currency={currency}
+            signed={true}
+            type={isPositive ? 'income' : 'expense'}
             style={{
               fontFamily: typography.bodySemiBold.fontFamily,
               fontSize: fontSize.sm,
               color: isPositive ? colors.income : colors.expense,
               marginTop: 1,
             }}
-          >
-            {isPositive ? '+' : '−'}{formatCurrency(displayAmount, currency)}
-          </Text>
+          />
         )}
       </View>
     </Animated.View>

@@ -32,6 +32,7 @@
       "expo-font",
       "expo-splash-screen",
       "expo-asset",
+      "expo-notifications",
       [
         "expo-speech-recognition",
         {

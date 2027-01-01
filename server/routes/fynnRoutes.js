@@ -9,6 +9,7 @@ const {
   getFynnInsights,
   getFynnHistory,
   chatFynn,
+  chatFynnStream,
   getWeeklyReview,
   getMonthlyReview,
   clearFynnHistory,
@@ -17,6 +18,10 @@ const {
   updateFynnMemory,
   deleteFynnMemory,
   clearFynnMemories,
+  getFynnSessions,
+  createFynnSession,
+  updateFynnSession,
+  deleteFynnSession,
 } = require('../controllers/fynnController');
 
 /**
@@ -36,6 +41,13 @@ router.get('/review/weekly', protect, getWeeklyReview);
 router.get('/review/monthly', protect, getMonthlyReview);
 router.get('/idempotency/:requestId', protect, checkIdempotency);
 router.post('/chat', protect, chatFynn);
+router.post('/chat/stream', protect, chatFynnStream);
+
+// Sessions Management APIs
+router.get('/sessions', protect, getFynnSessions);
+router.post('/sessions', protect, createFynnSession);
+router.put('/sessions/:id', protect, updateFynnSession);
+router.delete('/sessions/:id', protect, deleteFynnSession);
 
 // Memory Management APIs
 router.get('/memory', protect, getFynnMemories);

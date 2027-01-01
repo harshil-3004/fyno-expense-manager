@@ -8,18 +8,20 @@ import fynnService from '../../services/fynnService';
 
 export const fetchChatHistory = createAsyncThunk(
   'fynn/fetchChatHistory',
-  async (_, { rejectWithValue }) => {
+  async (sessionId, { rejectWithValue }) => {
     try {
-      const response = await fynnService.getHistory();
+      const response = await fynnService.getHistory(sessionId);
+      const activeSession = response.data.activeSession;
       // Map database conversations into sequential chat bubbles
       const messages = [];
-      response.data.forEach((item) => {
+      response.data.messages.forEach((item) => {
         const timestamp = new Date(item.createdAt).getTime();
         messages.push({
           id: `user_${item._id}`,
           text: item.message,
           sender: 'user',
           timestamp: timestamp,
+          requestId: item.requestId,
         });
         messages.push({
           id: `fynn_${item._id}`,
@@ -28,9 +30,63 @@ export const fetchChatHistory = createAsyncThunk(
           timestamp: timestamp + 50, // Slight offset to maintain list sorting
         });
       });
-      return messages;
+      return { messages, activeSession };
     } catch (error) {
       return rejectWithValue(error.response?.data?.message || 'Failed to fetch chat history');
+    }
+  }
+);
+
+export const fetchSessions = createAsyncThunk(
+  'fynn/fetchSessions',
+  async (_, { rejectWithValue }) => {
+    try {
+      const response = await fynnService.getSessions();
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data?.message || 'Failed to fetch sessions');
+    }
+  }
+);
+
+export const createNewSession = createAsyncThunk(
+  'fynn/createNewSession',
+  async (_, { rejectWithValue, dispatch }) => {
+    try {
+      const response = await fynnService.createSession();
+      // Auto-load history for this new empty session
+      dispatch(fetchChatHistory(response.data._id));
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data?.message || 'Failed to create session');
+    }
+  }
+);
+
+export const renameSession = createAsyncThunk(
+  'fynn/renameSession',
+  async ({ id, title }, { rejectWithValue }) => {
+    try {
+      const response = await fynnService.updateSession(id, title);
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(error.response?.data?.message || 'Failed to rename session');
+    }
+  }
+);
+
+export const deleteSession = createAsyncThunk(
+  'fynn/deleteSession',
+  async (id, { rejectWithValue, dispatch, getState }) => {
+    try {
+      await fynnService.deleteSession(id);
+      const { activeSession } = getState().fynn;
+      if (activeSession && activeSession._id === id) {
+        dispatch(fetchChatHistory());
+      }
+      return id;
+    } catch (error) {
+      return rejectWithValue(error.response?.data?.message || 'Failed to delete session');
     }
   }
 );
@@ -65,8 +121,9 @@ export const sendChatMessage = createAsyncThunk(
     try {
       const messageText = typeof payload === 'string' ? payload : payload.messageText;
       const requestId = typeof payload === 'object' ? payload.requestId : undefined;
-      const response = await fynnService.chat(messageText, requestId);
-      return response.data; // { response, intent }
+      const sessionId = typeof payload === 'object' ? payload.sessionId : undefined;
+      const response = await fynnService.chat(messageText, requestId, sessionId);
+      return response.data; // { response, intent, activeSession }
     } catch (error) {
       return rejectWithValue(error.response?.data?.message || 'Failed to send message');
     }
@@ -75,21 +132,21 @@ export const sendChatMessage = createAsyncThunk(
 
 export const retryChatMessage = createAsyncThunk(
   'fynn/retryChatMessage',
-  async (payload, { rejectWithValue }) => {
+  async (payload, { rejectWithValue, getState }) => {
     try {
       const messageText = payload.messageText;
       const requestId = payload.requestId;
+      const { activeSession } = getState().fynn;
+      const sessionId = activeSession?._id;
 
       // 1. Ask backend if it is already completed
       const checkRes = await fynnService.checkIdempotency(requestId);
       if (checkRes.data && checkRes.data.completed) {
-        // Yes, it was already completed!
-        // Return the original response as-is!
         return checkRes.data.response;
       }
 
       // 2. Otherwise, if not completed, we can safely resend
-      const response = await fynnService.chat(messageText, requestId);
+      const response = await fynnService.chat(messageText, requestId, sessionId);
       return response.data;
     } catch (error) {
       return rejectWithValue(error.response?.data?.message || 'Failed to send message');
@@ -149,6 +206,13 @@ const fynnSlice = createSlice({
     weeklyReviewError: null,
     monthlyReviewError: null,
     suggestions: [],
+    
+    // Sessions list & state
+    sessions: [],
+    activeSession: null,
+    drafts: {}, // sessionId -> string draft
+    scrollOffsets: {}, // sessionId -> number offset
+    activeHistorySearch: '',
   },
   reducers: {
     clearChatMessages: (state) => {
@@ -156,6 +220,59 @@ const fynnSlice = createSlice({
       state.typing = false;
       state.error = null;
       state.suggestions = [];
+    },
+    removeLastFailedMessage: (state) => {
+      state.messages = state.messages.filter(m => !m.id.includes('pending') && !m.id.includes('error'));
+      state.error = null;
+    },
+    setSessionDraft: (state, action) => {
+      const { sessionId, draft } = action.payload;
+      state.drafts[sessionId] = draft;
+    },
+    setSessionScrollOffset: (state, action) => {
+      const { sessionId, offset } = action.payload;
+      state.scrollOffsets[sessionId] = offset;
+    },
+    setActiveHistorySearch: (state, action) => {
+      state.activeHistorySearch = action.payload;
+    },
+    appendUserMessage: (state, action) => {
+      const { text, requestId } = action.payload;
+      state.typing = true;
+      state.messages.push({
+        id: `user_${Date.now()}`,
+        text,
+        sender: 'user',
+        timestamp: Date.now(),
+        requestId
+      });
+      state.messages.push({
+        id: `fynn_stream_${Date.now()}`,
+        text: '',
+        sender: 'fynn',
+        timestamp: Date.now(),
+        isStreaming: true
+      });
+    },
+    appendStreamChunk: (state, action) => {
+      const chunk = action.payload;
+      const lastMsg = state.messages[state.messages.length - 1];
+      if (lastMsg && lastMsg.sender === 'fynn') {
+        lastMsg.text += chunk;
+      }
+    },
+    finalizeStreamMessage: (state, action) => {
+      state.typing = false;
+      const lastMsg = state.messages[state.messages.length - 1];
+      if (lastMsg && lastMsg.sender === 'fynn') {
+        lastMsg.isStreaming = false;
+        if (action.payload?.response) {
+          lastMsg.text = action.payload.response;
+        }
+      }
+      if (action.payload?.activeSession) {
+        state.activeSession = action.payload.activeSession;
+      }
     },
   },
   extraReducers: (builder) => {
@@ -184,11 +301,41 @@ const fynnSlice = createSlice({
       })
       .addCase(fetchChatHistory.fulfilled, (state, action) => {
         state.loading = false;
-        state.messages = action.payload;
+        state.messages = action.payload.messages;
+        state.activeSession = action.payload.activeSession;
       })
       .addCase(fetchChatHistory.rejected, (state, action) => {
         state.loading = false;
         state.error = action.payload;
+      })
+
+      // Fetch Sessions
+      .addCase(fetchSessions.fulfilled, (state, action) => {
+        state.sessions = action.payload;
+      })
+
+      // Create New Session
+      .addCase(createNewSession.fulfilled, (state, action) => {
+        state.sessions.unshift(action.payload);
+        state.activeSession = action.payload;
+      })
+
+      // Rename Session
+      .addCase(renameSession.fulfilled, (state, action) => {
+        state.sessions = state.sessions.map((s) =>
+          s._id === action.payload._id ? action.payload : s
+        );
+        if (state.activeSession && state.activeSession._id === action.payload._id) {
+          state.activeSession = action.payload;
+        }
+      })
+
+      // Delete Session
+      .addCase(deleteSession.fulfilled, (state, action) => {
+        state.sessions = state.sessions.filter((s) => s._id !== action.payload);
+        if (state.activeSession && state.activeSession._id === action.payload) {
+          state.activeSession = null;
+        }
       })
 
       // Fetch Proactive Insights
@@ -220,6 +367,7 @@ const fynnSlice = createSlice({
       .addCase(sendChatMessage.fulfilled, (state, action) => {
         state.typing = false;
         state.suggestions = action.payload.suggestions || [];
+        state.activeSession = action.payload.activeSession;
         // Append Fynn response
         state.messages.push({
           id: `fynn_res_${Date.now()}`,
@@ -301,6 +449,15 @@ const fynnSlice = createSlice({
   },
 });
 
-export const { clearChatMessages } = fynnSlice.actions;
+export const {
+  clearChatMessages,
+  removeLastFailedMessage,
+  setSessionDraft,
+  setSessionScrollOffset,
+  setActiveHistorySearch,
+  appendUserMessage,
+  appendStreamChunk,
+  finalizeStreamMessage,
+} = fynnSlice.actions;
 
 export default fynnSlice.reducer;

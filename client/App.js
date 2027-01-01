@@ -1,5 +1,6 @@
 import React, { useCallback } from 'react';
 import { View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StatusBar } from 'expo-status-bar';
 import { NavigationContainer } from '@react-navigation/native';
 import { Provider, useSelector } from 'react-redux';
@@ -49,6 +50,8 @@ const AppContent = () => {
   );
 };
 
+import { PrivacyProvider } from './src/context/PrivacyContext';
+
 export default function App() {
   const [fontsLoaded] = useFonts({
     Inter_400Regular,
@@ -70,12 +73,16 @@ export default function App() {
   }
 
   return (
-    <Provider store={store}>
-      <ThemeProvider>
-        <SafeAreaProvider onLayout={onLayoutRootView}>
-          <AppContent />
-        </SafeAreaProvider>
-      </ThemeProvider>
-    </Provider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <Provider store={store}>
+        <PrivacyProvider>
+          <ThemeProvider>
+            <SafeAreaProvider onLayout={onLayoutRootView}>
+              <AppContent />
+            </SafeAreaProvider>
+          </ThemeProvider>
+        </PrivacyProvider>
+      </Provider>
+    </GestureHandlerRootView>
   );
 }

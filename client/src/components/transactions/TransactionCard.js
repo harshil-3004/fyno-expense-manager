@@ -6,6 +6,8 @@ import { formatCurrency } from '../../utils/formatCurrency';
 import { formatDate } from '../../utils/formatDate';
 import SourceBadge from '../ui/SourceBadge';
 
+import MoneyText from '../ui/MoneyText';
+
 const TransactionCard = ({ transaction, currency = 'INR', onPress }) => {
   const { colors, spacing, typography, fontSize, borderRadius } = useTheme();
   const isExpense = transaction.type === 'expense';
@@ -70,15 +72,17 @@ const TransactionCard = ({ transaction, currency = 'INR', onPress }) => {
       </View>
 
       {/* Amount */}
-      <Text
+      <MoneyText
+        amount={transaction.amount}
+        currency={currency}
+        signed={true}
+        type={transaction.type}
         style={{
           fontFamily: typography.bodySemiBold.fontFamily,
           fontSize: fontSize.base,
           color: isExpense ? colors.expense : colors.income,
         }}
-      >
-        {isExpense ? '-' : '+'}{formatCurrency(transaction.amount, currency)}
-      </Text>
+      />
     </Pressable>
   );
 };

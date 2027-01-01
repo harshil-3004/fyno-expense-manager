@@ -5,7 +5,7 @@ import Card from '../ui/Card';
 import { MOODS } from '../../constants/emptyStates';
 
 const DailyReflectionCard = ({ currentMood, onSubmit }) => {
-  const { colors, spacing, typography, fontSize, borderRadius } = useTheme();
+  const { colors, spacing, typography, fontSize, borderRadius, getShadow, animations } = useTheme();
   const [selected, setSelected] = useState(currentMood);
   const [isEditing, setIsEditing] = useState(false);
 
@@ -24,7 +24,7 @@ const DailyReflectionCard = ({ currentMood, onSubmit }) => {
 
   if (selected && !isEditing) {
     return (
-      <Card style={{ marginHorizontal: spacing.xl, marginTop: spacing.base, paddingVertical: spacing.md }}>
+      <Card style={{ marginHorizontal: spacing.xl, marginTop: spacing.base, paddingVertical: spacing.md, borderRadius: borderRadius.card, ...getShadow(1) }}>
         <View style={styles.collapsedContainer}>
           <View style={styles.collapsedInfo}>
             <Text style={{ fontSize: 24, marginRight: spacing.sm }}>
@@ -60,7 +60,7 @@ const DailyReflectionCard = ({ currentMood, onSubmit }) => {
   }
 
   return (
-    <Card style={{ marginHorizontal: spacing.xl, marginTop: spacing.base }}>
+    <Card style={{ marginHorizontal: spacing.xl, marginTop: spacing.base, borderRadius: borderRadius.card, ...getShadow(1) }}>
       <Text
         style={{
           fontFamily: typography.h4.fontFamily,
@@ -78,13 +78,13 @@ const DailyReflectionCard = ({ currentMood, onSubmit }) => {
             style={({ pressed }) => [
               styles.moodButton,
               {
-                backgroundColor: selected === mood.id ? `${colors.accent}20` : colors.surfaceElevated,
+                backgroundColor: selected === mood.id ? `${colors.accent}20` : colors.surfaceVariant,
                 borderRadius: borderRadius.lg,
                 borderWidth: 1.5,
                 borderColor: selected === mood.id ? colors.accent : colors.border,
                 paddingVertical: spacing.md,
                 paddingHorizontal: spacing.base,
-                transform: [{ scale: pressed ? 0.92 : 1 }],
+                transform: [{ scale: pressed ? (animations?.scale?.chip || 0.94) : 1 }],
               },
             ]}
           >

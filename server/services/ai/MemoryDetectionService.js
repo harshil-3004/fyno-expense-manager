@@ -14,7 +14,7 @@ class MemoryDetectionService {
   constructor() {
     this.provider = new GeminiProvider({
       apiKey: config.geminiApiKey,
-      modelName: 'gemini-2.5-flash'
+      modelName: 'gemini-2.0-flash'
     });
   }
 

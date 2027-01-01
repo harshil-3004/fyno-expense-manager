@@ -1,3 +1,7 @@
+/**
+ * @deprecated — Replaced by TransactionExecutor.js
+ * Kept for reference only. Do not import in new code.
+ */
 const Expense = require('../../models/Expense');
 const Income = require('../../models/Income');
 
@@ -155,7 +159,7 @@ class CrudExecutor {
           title: item.resolvedTitle,
           amount: item.amount,
           category: item.category,
-          notes: item.notes || `AI Categorized (Duplicate)`,
+          notes: item.notes || '',
           source: 'ai',
           confidence: item.confidence || 1.0,
           date: item.date || new Date()
@@ -173,7 +177,7 @@ class CrudExecutor {
           sourceName: item.resolvedTitle,
           amount: item.amount,
           category: item.category,
-          notes: item.notes || `AI Categorized (Duplicate)`,
+          notes: item.notes || '',
           source: 'ai',
           confidence: item.confidence || 1.0,
           date: item.date || new Date()

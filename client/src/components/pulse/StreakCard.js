@@ -4,7 +4,7 @@ import { useTheme } from '../../theme';
 import Card from '../ui/Card';
 
 const StreakCard = ({ currentStreak, longestStreak }) => {
-  const { colors, spacing, typography, fontSize } = useTheme();
+  const { colors, spacing, typography, fontSize, borderRadius, getShadow } = useTheme();
 
   const motivationalTexts = [
     'Start tracking to build your streak!',
@@ -19,27 +19,45 @@ const StreakCard = ({ currentStreak, longestStreak }) => {
   const textIndex = Math.min(Math.floor(currentStreak / 3), motivationalTexts.length - 1);
 
   return (
-    <Card style={{ marginHorizontal: spacing.xl, marginTop: spacing.base }}>
+    <Card
+      style={{
+        marginHorizontal: spacing.xl,
+        marginTop: spacing.base,
+        borderRadius: borderRadius.card,
+        borderLeftWidth: 3,
+        borderLeftColor: colors.savingsAccent,
+        ...getShadow(1),
+      }}
+    >
       <View style={styles.row}>
-        <View style={styles.left}>
-          <Text style={{ fontSize: 32 }}>🔥</Text>
+        <View
+          style={[
+            styles.emojiContainer,
+            {
+              backgroundColor: colors.savingsAccentLight,
+              borderRadius: borderRadius.sm,
+            },
+          ]}
+        >
+          <Text style={{ fontSize: 24 }}>🔥</Text>
         </View>
         <View style={styles.content}>
           <Text
             style={{
-              fontFamily: typography.h3.fontFamily,
-              fontSize: fontSize.xl,
+              fontFamily: typography.h4.fontFamily,
+              fontSize: fontSize.lg,
               color: colors.textPrimary,
+              letterSpacing: -0.3,
             }}
           >
-            {currentStreak} Day{currentStreak !== 1 ? 's' : ''} Tracking Streak
+            {currentStreak} Day{currentStreak !== 1 ? 's' : ''} Streak
           </Text>
           <Text
             style={{
-              fontFamily: typography.body.fontFamily,
+              fontFamily: typography.bodySmall.fontFamily,
               fontSize: fontSize.sm,
               color: colors.textSecondary,
-              marginTop: spacing.xs,
+              marginTop: 2,
             }}
           >
             {motivationalTexts[textIndex]}
@@ -67,8 +85,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  left: {
-    marginRight: 16,
+  emojiContainer: {
+    width: 44,
+    height: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 14,
   },
   content: {
     flex: 1,
@@ -76,3 +98,4 @@ const styles = StyleSheet.create({
 });
 
 export default StreakCard;
+

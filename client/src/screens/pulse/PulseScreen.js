@@ -3,13 +3,15 @@ import { ScrollView, RefreshControl, StyleSheet, View } from 'react-native';
 import { useTheme } from '../../theme';
 import { useDispatch, useSelector } from 'react-redux';
 import { fetchSummary, submitReflection } from '../../redux/slices/dashboardSlice';
+import { fetchExpenses } from '../../redux/slices/expenseSlice';
+import { fetchIncomes } from '../../redux/slices/incomeSlice';
+import { loadNotifications } from '../../redux/slices/notificationSlice';
 import { showToast } from '../../redux/slices/uiSlice';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import GreetingHeader from '../../components/pulse/GreetingHeader';
 import BalanceCard from '../../components/pulse/BalanceCard';
-import DailyReflectionCard from '../../components/pulse/DailyReflectionCard';
-import StreakCard from '../../components/pulse/StreakCard';
+import QuickActions from '../../components/pulse/QuickActions';
 import PlanSummaryCard from '../../components/pulse/PlanSummaryCard';
 import RecentActivity from '../../components/pulse/RecentActivity';
 import { CardSkeleton } from '../../components/ui/LoadingSkeleton';
@@ -21,11 +23,15 @@ const PulseScreen = ({ navigation }) => {
   const insets = useSafeAreaInsets();
   const { user } = useSelector((state) => state.auth);
   const { summary, reflection, streak, loading } = useSelector((state) => state.dashboard);
+  const { unreadCount } = useSelector((state) => state.notifications);
 
   const [refreshing, setRefreshing] = React.useState(false);
 
   const loadData = useCallback(() => {
     dispatch(fetchSummary());
+    dispatch(fetchExpenses({ sort: '-date', limit: 50 }));
+    dispatch(fetchIncomes({ sort: '-date', limit: 50 }));
+    dispatch(loadNotifications());
   }, [dispatch]);
 
   useEffect(() => {
@@ -34,7 +40,12 @@ const PulseScreen = ({ navigation }) => {
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await dispatch(fetchSummary());
+    await Promise.all([
+      dispatch(fetchSummary()),
+      dispatch(fetchExpenses({ sort: '-date', limit: 50 })),
+      dispatch(fetchIncomes({ sort: '-date', limit: 50 })),
+      dispatch(loadNotifications()),
+    ]);
     setRefreshing(false);
   }, [dispatch]);
 
@@ -55,7 +66,7 @@ const PulseScreen = ({ navigation }) => {
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
-      contentContainerStyle={{ paddingBottom: spacing['5xl'], paddingTop: insets.top + spacing.base }}
+      contentContainerStyle={{ paddingBottom: spacing['5xl'] + 20, paddingTop: insets.top + spacing.md }}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
@@ -66,47 +77,57 @@ const PulseScreen = ({ navigation }) => {
       }
       showsVerticalScrollIndicator={false}
     >
-      <GreetingHeader name={user?.name?.split(' ')[0] || 'Friend'} />
+      {/* 1. Premium Header: Greeting + Avatar + Notification + Streak */}
+      <GreetingHeader
+        name={user?.name?.split(' ')[0] || 'Friend'}
+        avatar={user?.avatar}
+        unreadCount={unreadCount}
+        onAvatarPress={() => navigation.navigate('Profile')}
+        onNotificationPress={() => navigation.navigate('NotificationCenter')}
+        onStreakPress={() => navigation.navigate('Streak')}
+        currentStreak={streak?.currentStreak || 0}
+      />
 
       {loading && !summary ? (
         <View style={{ paddingHorizontal: spacing.xl, marginTop: spacing.xl }}>
           <CardSkeleton />
           <CardSkeleton />
+          <CardSkeleton />
         </View>
       ) : (
         <>
+          {/* 2. Iconic Pulse Card (Balance) */}
           <BalanceCard
             balance={summary?.balance || 0}
             income={summary?.totalIncome || 0}
             expenses={summary?.totalExpenses || 0}
             savings={summary?.savings || 0}
             currency={currency}
+            monthlyIncome={summary?.monthly?.income || 0}
+            monthlyExpenses={summary?.monthly?.expenses || 0}
           />
 
-          {/* Daily Reflection — show in the evening */}
-          {isEvening() && (
-            <DailyReflectionCard
-              currentMood={reflection?.mood}
-              onSubmit={handleReflection}
-            />
-          )}
+          {/* 3. Quick Actions */}
+          <QuickActions navigation={navigation} />
 
-          <StreakCard
-            currentStreak={streak?.currentStreak || 0}
-            longestStreak={streak?.longestStreak || 0}
-          />
-
+          {/* 4. This Month / Monthly Summary + Goals/Budgets */}
           <PlanSummaryCard
             activeGoals={summary?.planningSummary?.activeGoals || 0}
             nearLimitBudgets={summary?.planningSummary?.nearLimitBudgets || 0}
+            monthlyIncome={summary?.monthly?.income || 0}
+            monthlyExpenses={summary?.monthly?.expenses || 0}
+            monthlySavings={summary?.monthly?.savings || 0}
+            currency={currency}
           />
 
+          {/* 6. Recent Transactions */}
           <RecentActivity
             transactions={summary?.recentTransactions || []}
             currency={currency}
             loading={loading}
             onPress={handleTransactionPress}
             onSeeAll={() => navigation.navigate('History')}
+            onAddTransaction={() => navigation.navigate('AddTransaction')}
           />
         </>
       )}

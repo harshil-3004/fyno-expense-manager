@@ -1,559 +1,359 @@
-import React, { useState } from 'react';
-import { View, Text, ScrollView, Switch, Pressable, StyleSheet, Modal, TextInput, Image } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, ScrollView, StyleSheet, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useTheme } from '../../theme';
 import { useDispatch, useSelector } from 'react-redux';
-import { updateProfile, logout } from '../../redux/slices/authSlice';
-import { showToast } from '../../redux/slices/uiSlice';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Card from '../../components/ui/Card';
+import { useTheme } from '../../theme';
+import { fetchSummary } from '../../redux/slices/dashboardSlice';
+import { fetchExpenses } from '../../redux/slices/expenseSlice';
+import { fetchSessions } from '../../redux/slices/fynnSlice';
+import { logout } from '../../redux/slices/authSlice';
+import { showToast } from '../../redux/slices/uiSlice';
+
+// Hooks & Services
+import useAppUpdate from '../../hooks/useAppUpdate';
+
+// Components & Cards
+import ProfileHeroHeader from '../../components/profile/ProfileHeroHeader';
+import ProfileCard from '../../components/profile/ProfileCard';
 import ConfirmModal from '../../components/ui/ConfirmModal';
-import { CURRENCIES } from '../../constants/emptyStates';
-import { formatDate } from '../../utils/formatDate';
-
-// Reusable SettingRow Component
-const SettingRow = ({ icon, iconBg, title, subtitle, value, onPress, hasSwitch, switchValue, onSwitchChange, isDanger }) => {
-  const { colors, spacing, typography, fontSize } = useTheme();
-
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={hasSwitch}
-      style={({ pressed }) => [
-        {
-          flexDirection: 'row',
-          alignItems: 'center',
-          paddingVertical: spacing.md,
-          paddingHorizontal: spacing.lg,
-          backgroundColor: colors.surface,
-          opacity: pressed ? 0.7 : 1,
-        }
-      ]}
-    >
-      {/* Icon Container */}
-      <View
-        style={{
-          width: 36,
-          height: 36,
-          borderRadius: 10,
-          backgroundColor: iconBg,
-          justifyContent: 'center',
-          alignItems: 'center',
-          marginRight: spacing.md,
-        }}
-      >
-        <Ionicons name={icon} size={20} color="#FFFFFF" />
-      </View>
-
-      {/* Label / Title */}
-      <View style={{ flex: 1 }}>
-        <Text
-          style={{
-            fontFamily: typography.bodyMedium.fontFamily,
-            fontSize: fontSize.md,
-            color: isDanger ? colors.danger : colors.textPrimary,
-          }}
-        >
-          {title}
-        </Text>
-        {subtitle && (
-          <Text
-            style={{
-              fontFamily: typography.caption.fontFamily,
-              fontSize: fontSize.xs,
-              color: colors.textMuted,
-              marginTop: 2,
-            }}
-          >
-            {subtitle}
-          </Text>
-        )}
-      </View>
-
-      {/* Right Content */}
-      {hasSwitch ? (
-        <Switch
-          value={switchValue}
-          onValueChange={onSwitchChange}
-          trackColor={{ false: colors.border, true: colors.accent }}
-          thumbColor="#FFFFFF"
-        />
-      ) : (
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          {value && (
-            <Text
-              style={{
-                fontFamily: typography.body.fontFamily,
-                fontSize: fontSize.sm,
-                color: colors.textSecondary,
-                marginRight: spacing.xs,
-              }}
-            >
-              {value}
-            </Text>
-          )}
-          <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
-        </View>
-      )}
-    </Pressable>
-  );
-};
-
-// Reusable SettingsGroup Component
-const SettingsGroup = ({ children }) => {
-  const { colors, divider } = useTheme();
-  return (
-    <View
-      style={{
-        backgroundColor: colors.surface,
-        borderRadius: 16,
-        overflow: 'hidden',
-        borderWidth: 1,
-        borderColor: colors.border,
-        marginBottom: 20,
-      }}
-    >
-      {React.Children.map(children, (child, index) => {
-        if (!child) return null;
-        const isLast = index === React.Children.count(children) - 1;
-        return (
-          <React.Fragment key={index}>
-            {child}
-            {!isLast && <View style={{ height: 1, backgroundColor: colors.divider, marginLeft: 56 }} />}
-          </React.Fragment>
-        );
-      })}
-    </View>
-  );
-};
-
-// Reusable GroupHeader Component
-const GroupHeader = ({ title }) => {
-  const { colors, spacing, typography, fontSize } = useTheme();
-  return (
-    <Text
-      style={{
-        fontFamily: typography.captionMedium.fontFamily,
-        fontSize: fontSize.xs,
-        color: colors.textMuted,
-        textTransform: 'uppercase',
-        letterSpacing: 1.2,
-        paddingLeft: spacing.md,
-        marginBottom: spacing.xs,
-        marginTop: spacing.md,
-      }}
-    >
-      {title}
-    </Text>
-  );
-};
+import AppearanceModal from '../../components/ui/AppearanceModal';
+import UpToDateModal from '../../components/ui/UpToDateModal';
+import UpdateDialog from '../../components/ui/UpdateDialog';
 
 const SettingsScreen = ({ navigation }) => {
-  const { colors, spacing, typography, fontSize, borderRadius, themeMode, setTheme } = useTheme();
+  const { colors, spacing, typography, fontSize } = useTheme();
   const dispatch = useDispatch();
   const insets = useSafeAreaInsets();
+
+  const [showLogoutModal, setShowLogoutModal] = useState(false);
+  const [showAppearanceModal, setShowAppearanceModal] = useState(false);
+  const [showUpToDateModal, setShowUpToDateModal] = useState(false);
+
+  // App Update Hook
+  const {
+    checkForUpdate,
+    loading: checkingUpdate,
+    showDialog,
+    updateInfo,
+    openDownload,
+    dismissDialog,
+    currentVersion,
+  } = useAppUpdate();
+
+  const handleCheckForUpdates = async () => {
+    dispatch(showToast({ message: 'Checking for app updates...', type: 'info' }));
+    const result = await checkForUpdate({ silent: false });
+    if (result && !result.error && !result.updateAvailable) {
+      setShowUpToDateModal(true);
+    } else if (result?.error) {
+      dispatch(showToast({ message: result.error, type: 'error' }));
+    }
+  };
+
+  // Redux Selectors
   const { user } = useSelector((state) => state.auth);
 
-  const [showLogout, setShowLogout] = useState(false);
-  const [showCurrency, setShowCurrency] = useState(false);
-  const [showThemeModal, setShowThemeModal] = useState(false);
-  const [currencySearch, setCurrencySearch] = useState('');
-
-  const handleThemeChange = (mode) => {
-    setTheme(mode);
-    dispatch(updateProfile({ darkMode: mode }));
-  };
-
-  const handleCurrencyChange = (code) => {
-    dispatch(updateProfile({ currency: code })).then((result) => {
-      if (!result.error) {
-        dispatch(showToast({ message: 'Currency updated ✅', type: 'success' }));
-      }
-    });
-    setShowCurrency(false);
-  };
-
-  const handleNotificationToggle = (key, value) => {
-    dispatch(updateProfile({ notificationPrefs: { [key]: value } }));
-  };
-
-  const handleLogout = () => {
-    dispatch(logout());
-    setShowLogout(false);
-  };
-
-  const memberSince = user?.createdAt ? formatDate(user.createdAt) : 'Recently';
-  const currentCurrency = CURRENCIES.find((c) => c.code === user?.currency) || CURRENCIES[0];
-
-  const themeModes = [
-    { id: 'light', label: 'Light', icon: 'sunny-outline' },
-    { id: 'dark', label: 'Dark', icon: 'moon-outline' },
-    { id: 'system', label: 'System', icon: 'phone-portrait-outline' },
-  ];
-
-  const currentThemeLabel = themeModes.find((m) => m.id === themeMode)?.label || 'System';
+  useEffect(() => {
+    dispatch(fetchSummary());
+    dispatch(fetchExpenses({ sort: '-date', limit: 50 }));
+    dispatch(fetchSessions());
+  }, [dispatch]);
 
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
-      contentContainerStyle={{ paddingBottom: spacing['5xl'], paddingTop: insets.top + spacing.base }}
+      contentContainerStyle={{
+        paddingTop: insets.top + 20,
+        paddingBottom: Math.max(insets.bottom + 90, 100),
+        paddingHorizontal: spacing.xl,
+      }}
       showsVerticalScrollIndicator={false}
     >
-      <View style={{ paddingHorizontal: spacing.xl }}>
-        <Text style={{ fontFamily: typography.h2.fontFamily, fontSize: fontSize['2xl'], color: colors.textPrimary, marginBottom: spacing.xl }}>
-          Settings
-        </Text>
+      {/* Centered Page Header */}
+      <Text
+        style={[
+          styles.screenTitle,
+          {
+            fontFamily: typography.h2.fontFamily,
+            fontSize: fontSize['2xl'],
+            color: colors.textPrimary,
+            textAlign: 'center',
+            marginTop: 4,
+            marginBottom: 36,
+          },
+        ]}
+      >
+        Profile
+      </Text>
 
-        {/* Profile Card Header */}
-        <Card
-          onPress={() => {
-            navigation.navigate('Profile');
-          }}
-          style={{ marginBottom: spacing.lg }}
-        >
-          <View style={styles.profileRow}>
-            <View
-              style={{
-                width: 60,
-                height: 60,
-                borderRadius: 30,
-                backgroundColor: `${colors.accent}20`,
-                justifyContent: 'center',
-                alignItems: 'center',
-                marginRight: spacing.md,
-                borderWidth: 2,
-                borderColor: colors.accent,
-                overflow: 'hidden',
-              }}
-            >
-              {user?.avatar && (user.avatar.startsWith('http://') || user.avatar.startsWith('https://') || user.avatar.startsWith('data:image/')) ? (
-                <Image source={{ uri: user.avatar }} style={{ width: '100%', height: '100%' }} />
-              ) : (
-                <Text style={{ fontSize: 32 }}>
-                  {user?.avatar || '👤'}
-                </Text>
-              )}
-            </View>
+      {/* 1. Hero Profile Card */}
+      <ProfileHeroHeader
+        user={user}
+        onEditPress={() => navigation.navigate('EditProfile')}
+        onAvatarPress={() => navigation.navigate('EditProfile')}
+      />
 
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontFamily: typography.h3.fontFamily, fontSize: fontSize.lg, color: colors.textPrimary }}>
-                {user?.name}
-              </Text>
-              <Text style={{ fontFamily: typography.bodySmall.fontFamily, fontSize: fontSize.sm, color: colors.textSecondary }}>
-                {user?.email}
-              </Text>
-              <Text style={{ fontFamily: typography.caption.fontFamily, fontSize: fontSize.xs, color: colors.textMuted, marginTop: 2 }}>
-                Member since {memberSince}
-              </Text>
-            </View>
-
-            <View
-              style={{
-                width: 32,
-                height: 32,
-                borderRadius: 16,
-                backgroundColor: colors.surfaceElevated,
-                justifyContent: 'center',
-                alignItems: 'center',
-                borderWidth: 1,
-                borderColor: colors.border,
-              }}
-            >
-              <Ionicons name="chevron-forward" size={16} color={colors.accent} />
-            </View>
-          </View>
-        </Card>
-
-        {/* Account Settings Group */}
-        <GroupHeader title="Account Settings" />
-        <SettingsGroup>
-          <SettingRow
-            icon="person-outline"
-            iconBg="#3b82f6"
-            title="Edit Profile Details"
-            subtitle="Change name and profile photo"
-            onPress={() => {
-              navigation.navigate('EditProfile');
-            }}
-          />
-          <SettingRow
-            icon="cash-outline"
-            iconBg="#10b981"
-            title="Currency"
-            subtitle="Base app currency setting"
-            value={`${currentCurrency.symbol} ${currentCurrency.code}`}
-            onPress={() => {
-              setCurrencySearch('');
-              setShowCurrency(true);
-            }}
-          />
-          <SettingRow
-            icon="download-outline"
-            iconBg="#14b8a6"
-            title="Export Data"
-            subtitle="Download PDF or CSV report"
-            onPress={() => {
-              navigation.navigate('ExportScreen');
-            }}
-          />
-        </SettingsGroup>
-
-        {/* Preferences Group */}
-        <GroupHeader title="Preferences" />
-        <SettingsGroup>
-          <SettingRow
-            icon="color-palette-outline"
-            iconBg="#8b5cf6"
-            title="App Theme"
-            subtitle="Light, dark, or system matches"
-            value={currentThemeLabel}
-            onPress={() => setShowThemeModal(true)}
-          />
-          <SettingRow
-            icon="notifications-outline"
-            iconBg="#f59e0b"
-            title="Daily Reminder"
-            subtitle="Daily expense entry alert"
-            hasSwitch
-            switchValue={user?.notificationPrefs?.dailyReminder ?? true}
-            onSwitchChange={(val) => handleNotificationToggle('dailyReminder', val)}
-          />
-          <SettingRow
-            icon="bar-chart-outline"
-            iconBg="#f97316"
-            title="Weekly Insights"
-            subtitle="Weekly spending statistics summary"
-            hasSwitch
-            switchValue={user?.notificationPrefs?.weeklyInsights ?? true}
-            onSwitchChange={(val) => handleNotificationToggle('weeklyInsights', val)}
-          />
-        </SettingsGroup>
-
-        {/* Support & Legal Group */}
-        <GroupHeader title="Support & Legal" />
-        <SettingsGroup>
-          <SettingRow
-            icon="help-circle-outline"
-            iconBg="#6b7280"
-            title="Help & Support"
-            onPress={() => navigation.navigate('Help')}
-          />
-          <SettingRow
-            icon="shield-checkmark-outline"
-            iconBg="#14b8a6"
-            title="Privacy Policy"
-            onPress={() => navigation.navigate('Privacy')}
-          />
-          <SettingRow
-            icon="information-circle-outline"
-            iconBg="#9e9e9e"
-            title="About Fyno"
-            value="v1.0.0"
-            onPress={() => navigation.navigate('About')}
-          />
-        </SettingsGroup>
-
-        {/* Actions Group */}
-        <GroupHeader title="Actions" />
-        <SettingsGroup>
-          <SettingRow
-            icon="log-out-outline"
-            iconBg="#ef4444"
-            title="Log Out"
-            isDanger
-            onPress={() => setShowLogout(true)}
-          />
-        </SettingsGroup>
-
-        <Text
-          style={{
-            fontFamily: typography.caption.fontFamily,
+      {/* 2. SETTINGS Section Label */}
+      <Text
+        style={[
+          styles.sectionLabel,
+          {
+            fontFamily: typography.captionMedium?.fontFamily || typography.caption.fontFamily,
             fontSize: fontSize.xs,
             color: colors.textMuted,
-            textAlign: 'center',
-            marginTop: spacing.md,
-          }}
+            marginTop: 28,
+            marginBottom: 12,
+          },
+        ]}
+      >
+        SETTINGS
+      </Text>
+
+      {/* 3. Settings Cards List */}
+      <View style={styles.navHubGroup}>
+        {/* Account (Category Hub with 4 items) */}
+        <ProfileCard
+          icon="person-outline"
+          iconBg="rgba(59, 130, 246, 0.15)"
+          iconColor="#3B82F6"
+          title="Account"
+          subtitle="Profile details, security, backup & data"
+          onPress={() => navigation.navigate('AccountHub')}
+        />
+
+        {/* Finance Preferences (Direct to settings) */}
+        <ProfileCard
+          icon="wallet-outline"
+          iconBg="rgba(16, 185, 129, 0.15)"
+          iconColor="#10B981"
+          title="Finance Preferences"
+          subtitle="Currency, budget limits & categories"
+          onPress={() => navigation.navigate('FinancePreferences')}
+        />
+
+        {/* AI & Privacy (Direct to settings) */}
+        <ProfileCard
+          icon="hardware-chip-outline"
+          iconBg="rgba(139, 92, 246, 0.15)"
+          iconColor="#8B5CF6"
+          title="AI & Privacy"
+          subtitle="Fynn AI privacy & conversation memory"
+          onPress={() => navigation.navigate('AIPrivacy')}
+        />
+
+        {/* Notifications (Direct to settings) */}
+        <ProfileCard
+          icon="notifications-outline"
+          iconBg="rgba(245, 158, 11, 0.15)"
+          iconColor="#F59E0B"
+          title="Notifications"
+          subtitle="Expense reminders, budget alerts & check-ins"
+          onPress={() => navigation.navigate('Notifications')}
+        />
+
+        {/* Appearance (Direct to settings modal) */}
+        <ProfileCard
+          icon="color-palette-outline"
+          iconBg="rgba(236, 72, 153, 0.15)"
+          iconColor="#EC4899"
+          title="Appearance"
+          subtitle="Visual theme (Dark, Light, System)"
+          onPress={() => setShowAppearanceModal(true)}
+        />
+
+        {/* Storage (Direct to settings) */}
+        <ProfileCard
+          icon="server-outline"
+          iconBg="rgba(14, 165, 233, 0.15)"
+          iconColor="#0EA5E9"
+          title="Storage"
+          subtitle="Cache management & local storage"
+          onPress={() => navigation.navigate('Storage')}
+        />
+
+        {/* Updates (Direct to settings modal) */}
+        <ProfileCard
+          icon="cloud-download-outline"
+          iconBg="rgba(99, 102, 241, 0.15)"
+          iconColor="#6366F1"
+          title="Updates"
+          subtitle={
+            checkingUpdate
+              ? 'Checking server...'
+              : updateInfo?.updateAvailable
+              ? 'Update Available 🎉'
+              : `Version ${currentVersion || '1.0.0'} • Check for software updates`
+          }
+          onPress={handleCheckForUpdates}
+        />
+
+        {/* About (Category Hub with 7 items) */}
+        <ProfileCard
+          icon="information-circle-outline"
+          iconBg="rgba(156, 163, 175, 0.15)"
+          iconColor="#9CA3AF"
+          title="About"
+          subtitle="What's new, features, terms & support"
+          onPress={() => navigation.navigate('About')}
+        />
+
+        {/* Log Out */}
+        <ProfileCard
+          icon="log-out-outline"
+          iconBg="rgba(239, 68, 68, 0.15)"
+          iconColor="#EF4444"
+          title="Log Out"
+          subtitle="Sign out safely on this device"
+          isDanger
+          onPress={() => setShowLogoutModal(true)}
+        />
+      </View>
+
+      {/* Subtle Divider */}
+      <View style={[styles.divider, { backgroundColor: colors.border }]} />
+
+      {/* Secondary Section (Low-emphasis text rows) */}
+      <View style={styles.secondarySection}>
+        <Pressable
+          onPress={() => navigation.navigate('UpcomingFeatures')}
+          style={({ pressed }) => [styles.secondaryRow, { opacity: pressed ? 0.7 : 1 }]}
         >
-          Fyno • Your Financial Memory
-        </Text>
+          <Ionicons name="map-outline" size={18} color={colors.textSecondary} style={styles.secondaryRowIcon} />
+          <Text
+            style={[
+              styles.secondaryRowText,
+              {
+                fontFamily: typography.bodyMedium?.fontFamily || typography.body.fontFamily,
+                fontSize: fontSize.sm,
+                color: colors.textSecondary,
+              },
+            ]}
+          >
+            Upcoming Features
+          </Text>
+          <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+        </Pressable>
+
+        <Pressable
+          onPress={() => navigation.navigate('ContactFyno')}
+          style={({ pressed }) => [styles.secondaryRow, { opacity: pressed ? 0.7 : 1 }]}
+        >
+          <Ionicons name="help-circle-outline" size={18} color={colors.textSecondary} style={styles.secondaryRowIcon} />
+          <Text
+            style={[
+              styles.secondaryRowText,
+              {
+                fontFamily: typography.bodyMedium?.fontFamily || typography.body.fontFamily,
+                fontSize: fontSize.sm,
+                color: colors.textSecondary,
+              },
+            ]}
+          >
+            Need Help?
+          </Text>
+          <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+        </Pressable>
       </View>
 
       {/* Logout Confirmation Modal */}
       <ConfirmModal
-        visible={showLogout}
+        visible={showLogoutModal}
         title="Leaving already?"
-        message="Your data is safe. You can sign back in anytime."
-        confirmText="Logout"
-        onConfirm={handleLogout}
-        onCancel={() => setShowLogout(false)}
+        message="Are you sure you want to log out? Your financial data is securely saved in the cloud."
+        confirmText="Log Out"
+        cancelText="Cancel"
+        onConfirm={() => {
+          dispatch(logout());
+          setShowLogoutModal(false);
+        }}
+        onCancel={() => setShowLogoutModal(false)}
+        danger
       />
 
-      {/* Searchable Currency Selection Modal */}
-      <Modal
-        visible={showCurrency}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setShowCurrency(false)}
+      {/* On-Screen Appearance Modal Popup */}
+      <AppearanceModal
+        visible={showAppearanceModal}
+        onClose={() => setShowAppearanceModal(false)}
+      />
+
+      {/* On-Screen Update Status Modal Popup */}
+      <UpToDateModal
+        visible={showUpToDateModal}
+        currentVersion={currentVersion || '1.0.0'}
+        onClose={() => setShowUpToDateModal(false)}
+      />
+
+      {/* On-Screen App Update Available Dialog Popup */}
+      <UpdateDialog
+        visible={showDialog}
+        latestVersion={updateInfo?.latestVersion || ''}
+        releaseNotes={updateInfo?.releaseNotes || []}
+        mandatory={updateInfo?.mandatory || false}
+        mandatoryReason={updateInfo?.mandatoryReason || ''}
+        onUpdate={openDownload}
+        onLater={dismissDialog}
+      />
+
+      {/* Footer */}
+      <Text
+        style={[
+          styles.footerText,
+          {
+            fontFamily: typography.caption.fontFamily,
+            fontSize: fontSize.xs,
+            color: colors.textMuted,
+          },
+        ]}
       >
-        <Pressable style={styles.modalOverlay} onPress={() => setShowCurrency(false)}>
-          <View style={[styles.modalContent, { backgroundColor: colors.surface, borderTopLeftRadius: borderRadius['2xl'], borderTopRightRadius: borderRadius['2xl'], paddingBottom: spacing['2xl'] }]}>
-            <View style={[styles.modalHeader, { borderBottomColor: colors.divider }]}>
-              <Text style={[styles.modalTitle, { color: colors.textPrimary, fontFamily: typography.h3.fontFamily, fontSize: fontSize.lg }]}>
-                Select Currency
-              </Text>
-              <Pressable onPress={() => setShowCurrency(false)} style={styles.closeBtn}>
-                <Ionicons name="close" size={24} color={colors.textPrimary} />
-              </Pressable>
-            </View>
-
-            {/* Search Input */}
-            <View style={[styles.searchBar, { backgroundColor: colors.surfaceElevated, borderColor: colors.border, marginHorizontal: spacing.xl, marginVertical: spacing.md, borderRadius: borderRadius.md, paddingHorizontal: spacing.md }]}>
-              <Ionicons name="search-outline" size={18} color={colors.textMuted} style={{ marginRight: spacing.sm }} />
-              <TextInput
-                value={currencySearch}
-                onChangeText={setCurrencySearch}
-                placeholder="Search currency code or name..."
-                placeholderTextColor={colors.textMuted}
-                style={{ flex: 1, color: colors.textPrimary, fontFamily: typography.body.fontFamily, fontSize: fontSize.md, height: 40 }}
-              />
-              {currencySearch.length > 0 && (
-                <Pressable onPress={() => setCurrencySearch('')}>
-                  <Ionicons name="close-circle" size={18} color={colors.textMuted} />
-                </Pressable>
-              )}
-            </View>
-
-            {/* Currency List */}
-            <ScrollView
-              style={{ maxHeight: 300, paddingHorizontal: spacing.xl }}
-              keyboardShouldPersistTaps="handled"
-            >
-              {CURRENCIES.filter(
-                (c) =>
-                  c.code.toLowerCase().includes(currencySearch.toLowerCase()) ||
-                  c.name.toLowerCase().includes(currencySearch.toLowerCase())
-              ).map((c) => {
-                const isSelected = user?.currency === c.code;
-                return (
-                  <Pressable
-                    key={c.code}
-                    onPress={() => handleCurrencyChange(c.code)}
-                    style={[styles.optionItem, { borderBottomColor: colors.divider }]}
-                  >
-                    <Text
-                      style={{
-                        fontFamily: isSelected ? typography.bodySemiBold.fontFamily : typography.body.fontFamily,
-                        fontSize: fontSize.md,
-                        color: isSelected ? colors.accent : colors.textPrimary,
-                      }}
-                    >
-                      {c.symbol} {c.code} - {c.name}
-                    </Text>
-                    {isSelected && <Ionicons name="checkmark" size={18} color={colors.accent} />}
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </View>
-        </Pressable>
-      </Modal>
-
-      {/* Theme Picker Modal */}
-      <Modal
-        visible={showThemeModal}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setShowThemeModal(false)}
-      >
-        <Pressable style={styles.modalOverlay} onPress={() => setShowThemeModal(false)}>
-          <View style={[styles.modalContent, { backgroundColor: colors.surface, borderTopLeftRadius: borderRadius['2xl'], borderTopRightRadius: borderRadius['2xl'], paddingBottom: spacing['2xl'] }]}>
-            <View style={[styles.modalHeader, { borderBottomColor: colors.divider }]}>
-              <Text style={[styles.modalTitle, { color: colors.textPrimary, fontFamily: typography.h3.fontFamily, fontSize: fontSize.lg }]}>
-                Select App Theme
-              </Text>
-              <Pressable onPress={() => setShowThemeModal(false)} style={styles.closeBtn}>
-                <Ionicons name="close" size={24} color={colors.textPrimary} />
-              </Pressable>
-            </View>
-
-            <View style={{ paddingHorizontal: spacing.xl, paddingVertical: spacing.md }}>
-              {themeModes.map((mode) => {
-                const isSelected = themeMode === mode.id;
-                return (
-                  <Pressable
-                    key={mode.id}
-                    onPress={() => {
-                      handleThemeChange(mode.id);
-                      setShowThemeModal(false);
-                    }}
-                    style={[styles.optionItem, { borderBottomColor: colors.divider }]}
-                  >
-                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                      <Ionicons
-                        name={mode.icon}
-                        size={20}
-                        color={isSelected ? colors.accent : colors.textSecondary}
-                        style={{ marginRight: spacing.md }}
-                      />
-                      <Text
-                        style={{
-                          fontFamily: isSelected ? typography.bodySemiBold.fontFamily : typography.body.fontFamily,
-                          fontSize: fontSize.md,
-                          color: isSelected ? colors.accent : colors.textPrimary,
-                        }}
-                      >
-                        {mode.label}
-                      </Text>
-                    </View>
-                    {isSelected && <Ionicons name="checkmark" size={18} color={colors.accent} />}
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-        </Pressable>
-      </Modal>
+        Fyno • Financial Intelligence Engine
+      </Text>
     </ScrollView>
   );
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  profileRow: { flexDirection: 'row', alignItems: 'center' },
-  modalOverlay: {
+  container: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'flex-end',
   },
-  modalContent: {
-    width: '100%',
+  screenTitle: {
+    fontWeight: '800',
   },
-  modalHeader: {
+  sectionLabel: {
+    textTransform: 'uppercase',
+    letterSpacing: 1.2,
+    paddingLeft: 4,
+  },
+  navHubGroup: {
+    gap: 10,
+    marginBottom: 20,
+  },
+  divider: {
+    height: 1,
+    marginVertical: 16,
+    opacity: 0.6,
+  },
+  secondarySection: {
+    gap: 12,
+    marginBottom: 24,
+    paddingHorizontal: 4,
+  },
+  secondaryRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-    borderBottomWidth: 1,
+    paddingVertical: 8,
   },
-  modalTitle: {
-    fontWeight: '600',
+  secondaryRowIcon: {
+    marginRight: 12,
   },
-  closeBtn: {
-    padding: 4,
+  secondaryRowText: {
+    flex: 1,
+    fontWeight: '500',
   },
-  searchBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    height: 44,
-  },
-  optionItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 14,
-    borderBottomWidth: 1,
+  footerText: {
+    textAlign: 'center',
+    marginTop: 16,
+    marginBottom: 24,
   },
 });
 

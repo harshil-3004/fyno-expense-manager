@@ -1,6 +1,7 @@
 const Budget = require('../../models/Budget');
 const Goal = require('../../models/Goal');
 const smartInsightsService = require('../smartInsightsService');
+const financialCalculationService = require('../financialCalculation.service');
 
 // In-memory cache for user summaries
 const cache = new Map();
@@ -44,32 +45,32 @@ class FinancialContextBuilder {
   }
 
   /**
-   * Internal method to pull and aggregate MongoDB records
+   * Internal method to pull and aggregate MongoDB records via single source of truth
    */
   async _gatherContext(userId) {
-    console.log('QUERY START');
     const currentDate = new Date();
     const currentMonth = currentDate.getMonth() + 1;
     const currentYear = currentDate.getFullYear();
 
-    // 1. Fetch core monthly insights
-    const monthlyIncome = await smartInsightsService.getMonthlyIncome(userId);
-    const monthlyExpense = await smartInsightsService.getMonthlySpending(userId);
-    const savings = monthlyIncome - monthlyExpense;
+    // 1. Single Source of Truth: Core Monthly & All Time Summaries from FinancialCalculationService
+    const monthlySummary = await financialCalculationService.calculateSummary(userId, { timeframe: 'thisMonth' });
+    const allTimeSummary = await financialCalculationService.calculateSummary(userId, { timeframe: 'all' });
 
-    // 2. Fetch top category spending
-    const topCatAgg = await smartInsightsService.getTopCategory(userId);
-    const topCategory = topCatAgg ? topCatAgg._id : 'None';
-    const topCategoryAmount = topCatAgg ? topCatAgg.total : 0;
+    const monthlyIncome = monthlySummary.totalIncome;
+    const monthlyExpense = monthlySummary.totalExpense;
+    const savings = monthlySummary.netBalance;
 
-    // 3. Fetch tracking streaks
+    // 2. Top Category
+    const topCatObj = monthlySummary.topCategory;
+    const topCategory = topCatObj ? topCatObj.category : 'None';
+    const topCategoryAmount = topCatObj ? topCatObj.amount : 0;
+
+    // 3. Streak & Reflections
     const streakData = await smartInsightsService.getCurrentStreak(userId);
     const streak = streakData ? streakData.currentStreak : 0;
-
-    // 4. Fetch daily reflection moods
     const reflectionSummary = await smartInsightsService.getReflectionSummary(userId);
 
-    // 5. Fetch goals progress
+    // 4. Goals
     const goals = await Goal.find({ userId }).sort({ createdAt: -1 }).lean();
     const activeGoals = goals.map(g => {
       const pct = g.targetAmount > 0 ? Math.round((g.currentAmount / g.targetAmount) * 100) : 0;
@@ -83,14 +84,11 @@ class FinancialContextBuilder {
       };
     });
 
-    // 6. Fetch budgets and calculate limits
+    // 5. Budgets
     const budgets = await Budget.find({ userId, month: currentMonth, year: currentYear }).lean();
-    const categorySpending = await smartInsightsService.getCategorySpending(userId);
-    
-    // Map category totals for fast lookup
     const spentMap = {};
-    categorySpending.forEach(item => {
-      spentMap[item._id.toLowerCase()] = item.total;
+    monthlySummary.categoryBreakdown.forEach(item => {
+      spentMap[item.category.toLowerCase()] = item.amount;
     });
 
     const activeBudgets = [];
@@ -99,57 +97,38 @@ class FinancialContextBuilder {
     budgets.forEach(b => {
       const categoryLower = b.category.toLowerCase();
       const spent = spentMap[categoryLower] || 0;
-      const remaining = b.monthlyLimit - spent;
-      const percentUsed = b.monthlyLimit > 0 ? Math.round((spent / b.monthlyLimit) * 100) : 0;
-      
+      const pct = b.monthlyLimit > 0 ? Math.round((spent / b.monthlyLimit) * 100) : 0;
+
       const budgetInfo = {
         category: b.category,
         monthlyLimit: b.monthlyLimit,
         spent,
-        remaining,
-        percentUsed
+        percentUsed: pct,
+        remaining: Math.max(0, b.monthlyLimit - spent)
       };
 
       activeBudgets.push(budgetInfo);
-
-      // Trigger warning flag for budgets utilized >= 80%
-      if (percentUsed >= 80) {
+      if (pct >= 75) {
         nearLimitBudgets.push(budgetInfo);
       }
     });
 
-    // 7. Get spending comparison to last month
-    const comparison = await smartInsightsService.getMonthlyComparison(userId);
-
-    const resultCount = 1 + 1 + 1 + 1 + 1 + goals.length + budgets.length + categorySpending.length + 1;
-    console.log('QUERY RESULT COUNT', resultCount);
-
     return {
       monthlyIncome,
       monthlyExpense,
+      totalIncome: allTimeSummary.totalIncome,
+      totalExpense: allTimeSummary.totalExpense,
+      balance: allTimeSummary.netBalance,
       savings,
+      savingsRate: monthlySummary.savingsRate,
       topCategory,
       topCategoryAmount,
       streak,
+      reflectionSummary,
       activeGoals,
       activeBudgets,
       nearLimitBudgets,
-      reflectionSummary: reflectionSummary?.moodCounts || { controlled: 0, average: 0, overspent: 0 },
-      comparison: {
-        lastTotal: comparison.lastTotal,
-        percentChange: comparison.percentChange,
-        direction: comparison.direction
-      },
-      categorySpending: {
-        food: spentMap['food'] || 0,
-        travel: spentMap['travel'] || 0,
-        shopping: spentMap['shopping'] || 0,
-        bills: spentMap['bills'] || 0,
-        entertainment: spentMap['entertainment'] || 0,
-        health: spentMap['health'] || 0,
-        education: spentMap['education'] || 0,
-        other: spentMap['other'] || 0
-      }
+      categorySpending: spentMap
     };
   }
 }

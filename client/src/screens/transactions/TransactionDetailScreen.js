@@ -12,7 +12,7 @@ import Button from '../../components/ui/Button';
 import ConfirmModal from '../../components/ui/ConfirmModal';
 import SourceBadge from '../../components/ui/SourceBadge';
 import { getCategoryById } from '../../constants/categories';
-import { formatCurrency } from '../../utils/formatCurrency';
+import MoneyText from '../../components/ui/MoneyText';
 import { formatDate, formatTime, formatProperDate } from '../../utils/formatDate';
 
 const TransactionDetailScreen = ({ route, navigation }) => {
@@ -70,15 +70,17 @@ const TransactionDetailScreen = ({ route, navigation }) => {
             <Text style={{ fontSize: 30 }}>{isExpense ? category?.emoji : '💰'}</Text>
           </View>
 
-          <Text
+          <MoneyText
+            amount={transaction.amount}
+            currency={currency}
+            signed={true}
+            type={transaction.type}
             style={{
               fontFamily: typography.amount.fontFamily,
               fontSize: fontSize['4xl'],
               color: isExpense ? colors.expense : colors.income,
             }}
-          >
-            {isExpense ? '-' : '+'}{formatCurrency(transaction.amount, currency)}
-          </Text>
+          />
 
           <Text
             style={{
@@ -110,9 +112,14 @@ const TransactionDetailScreen = ({ route, navigation }) => {
           )}
           <DetailRow label="Date" value={formatProperDate(transaction.date)} colors={colors} typography={typography} fontSize={fontSize} spacing={spacing} />
           <DetailRow label="Time" value={formatTime(transaction.createdAt)} colors={colors} typography={typography} fontSize={fontSize} spacing={spacing} />
-          {transaction.notes ? (
-            <DetailRow label="Notes" value={transaction.notes} colors={colors} typography={typography} fontSize={fontSize} spacing={spacing} />
-          ) : null}
+          {(() => {
+            const cleanNotes = transaction.notes
+              ? transaction.notes.replace(/AI Categorized.*$/i, '').trim()
+              : '';
+            return cleanNotes ? (
+              <DetailRow label="Notes" value={cleanNotes} colors={colors} typography={typography} fontSize={fontSize} spacing={spacing} />
+            ) : null;
+          })()}
           <DetailRow label="Type" value={isExpense ? 'Expense' : 'Income'} colors={colors} typography={typography} fontSize={fontSize} spacing={spacing} last />
         </Card>
 

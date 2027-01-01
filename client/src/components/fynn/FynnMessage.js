@@ -1,13 +1,15 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, Animated, StyleSheet } from 'react-native';
+import { View, Text, Animated, StyleSheet, Image } from 'react-native';
 import { useTheme } from '../../theme';
 
 /**
  * Fynn Message Bubble
  * Renders individual chat messages with different styles for user vs fynn
  */
-const FynnMessage = ({ message }) => {
-  const { colors, borderRadius, spacing, fontSize, fontFamily } = useTheme();
+const FynnMessage = ({ message, customColors }) => {
+  const theme = useTheme();
+  const colors = customColors || theme.colors;
+  const { borderRadius, spacing, fontSize, fontFamily } = theme;
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(8)).current;
 
@@ -98,8 +100,12 @@ const FynnMessage = ({ message }) => {
       ]}
     >
       <View style={styles.fynnRow}>
-        <View style={[styles.avatar, { backgroundColor: colors.accent + '20' }]}>
-          <Text style={styles.avatarEmoji}>🤖</Text>
+        <View style={styles.avatar}>
+          <Image
+            source={require('../../../assets/fynn_avatar.png')}
+            style={styles.avatarImage}
+            resizeMode="contain"
+          />
         </View>
         <View style={styles.fynnContent}>
           <View
@@ -167,16 +173,16 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   avatar: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    justifyContent: 'center',
-    alignItems: 'center',
+    width: 32,
+    height: 32,
     marginRight: 8,
     marginBottom: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  avatarEmoji: {
-    fontSize: 14,
+  avatarImage: {
+    width: 32,
+    height: 32,
   },
   fynnContent: {
     flex: 1,

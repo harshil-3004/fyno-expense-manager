@@ -9,6 +9,11 @@ const fynnStateSchema = new mongoose.Schema(
       unique: true,
       index: true,
     },
+    lastActiveSessionId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'FynnSession',
+      required: false,
+    },
     lastHabitAnalysisAt: {
       type: Date,
       required: false,

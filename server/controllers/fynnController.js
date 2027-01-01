@@ -1,8 +1,10 @@
 const asyncHandler = require('../middleware/asyncHandler');
 const fynnService = require('../services/fynnService');
-const fynnAIService = require('../services/ai/FynnAIService');
+const fynnOrchestrator = require('../services/ai/FynnOrchestrator');
 const smartInsightsService = require('../services/smartInsightsService');
 const FynnConversation = require('../models/FynnConversation');
+const FynnSession = require('../models/FynnSession');
+const FynnState = require('../models/FynnState');
 
 /**
  * Fynn Companion Controller (Phase 3)
@@ -77,15 +79,211 @@ const getFynnInsights = asyncHandler(async (req, res) => {
   res.json(insights);
 });
 
+// Session Resolution Helper
+const resolveSession = async (userId, sessionId) => {
+  let fynnState = await FynnState.findOne({ userId });
+  if (!fynnState) {
+    fynnState = await FynnState.create({ userId });
+  }
+
+  // 1. If sessionId is explicitly provided
+  if (sessionId) {
+    const session = await FynnSession.findOne({ _id: sessionId, userId });
+    if (session) {
+      if (fynnState.lastActiveSessionId?.toString() !== sessionId.toString()) {
+        fynnState.lastActiveSessionId = sessionId;
+        await fynnState.save();
+      }
+      return session;
+    }
+  }
+
+  // 2. If no sessionId, check lastActiveSessionId (but only if it belongs to today)
+  if (fynnState.lastActiveSessionId) {
+    const session = await FynnSession.findOne({ _id: fynnState.lastActiveSessionId, userId });
+    if (session) {
+      const startOfToday = new Date();
+      startOfToday.setHours(0, 0, 0, 0);
+      const sessionDate = new Date(session.updatedAt || session.createdAt);
+      if (sessionDate >= startOfToday) {
+        return session;
+      }
+    }
+    // If last session doesn't exist or is from a previous day, clear it
+    fynnState.lastActiveSessionId = undefined;
+    await fynnState.save();
+  }
+
+  // 3. Fallback: Check if there's any active session created/updated today
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const endOfToday = new Date();
+  endOfToday.setHours(23, 59, 59, 999);
+
+  let todaySession = await FynnSession.findOne({
+    userId,
+    updatedAt: { $gte: startOfToday, $lte: endOfToday }
+  });
+
+  if (todaySession) {
+    fynnState.lastActiveSessionId = todaySession._id;
+    await fynnState.save();
+    return todaySession;
+  }
+
+  // 4. Otherwise, auto-create today's default daily session
+  const dateStr = startOfToday.toISOString().split('T')[0];
+  todaySession = await FynnSession.create({
+    userId,
+    title: `Daily Chat - ${dateStr}`,
+    isDefault: true,
+    dateStr
+  });
+
+  fynnState.lastActiveSessionId = todaySession._id;
+  await fynnState.save();
+  return todaySession;
+};
+
+// @desc    Get all user conversation sessions
+// @route   GET /api/fynn/sessions
+// @access  Private
+const getFynnSessions = asyncHandler(async (req, res) => {
+  const userId = req.user._id;
+
+  // Retrieve current active session to avoid deleting it while the user is viewing it
+  const fynnState = await FynnState.findOne({ userId });
+  const activeSessionId = fynnState?.lastActiveSessionId;
+
+  const sessions = await FynnSession.find({ userId }).sort({ updatedAt: -1 }).lean();
+
+  const populated = [];
+
+  for (const s of sessions) {
+    const count = await FynnConversation.countDocuments({ userId, sessionId: s._id });
+
+    if (count === 0 && (!activeSessionId || activeSessionId.toString() !== s._id.toString())) {
+      // Delete empty, inactive session from the database
+      await FynnSession.deleteOne({ _id: s._id });
+      continue;
+    }
+
+    const lastMsg = await FynnConversation.findOne({ userId, sessionId: s._id })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    populated.push({
+      ...s,
+      lastMessage: lastMsg ? lastMsg.response || lastMsg.message : '',
+      messageCount: count,
+    });
+  }
+
+  res.json(populated);
+});
+
+// @desc    Create a new manual conversation session
+// @route   POST /api/fynn/sessions
+// @access  Private
+const createFynnSession = asyncHandler(async (req, res) => {
+  const userId = req.user._id;
+  const session = await FynnSession.create({
+    userId,
+    title: 'New Conversation'
+  });
+
+  // Set as last active session
+  await FynnState.findOneAndUpdate(
+    { userId },
+    { lastActiveSessionId: session._id },
+    { upsert: true }
+  );
+
+  res.status(201).json({
+    ...session.toObject(),
+    lastMessage: '',
+    messageCount: 0
+  });
+});
+
+// @desc    Update a conversation session (e.g. rename)
+// @route   PUT /api/fynn/sessions/:id
+// @access  Private
+const updateFynnSession = asyncHandler(async (req, res) => {
+  const userId = req.user._id;
+  const { id } = req.params;
+  const { title } = req.body;
+
+  if (!title || title.trim() === '') {
+    return res.status(400).json({ message: 'Title is required' });
+  }
+
+  const session = await FynnSession.findOneAndUpdate(
+    { _id: id, userId },
+    { title: title.trim() },
+    { new: true }
+  ).lean();
+
+  if (!session) {
+    return res.status(404).json({ message: 'Session not found' });
+  }
+
+  const lastMsg = await FynnConversation.findOne({ userId, sessionId: id })
+    .sort({ createdAt: -1 })
+    .lean();
+  const count = await FynnConversation.countDocuments({ userId, sessionId: id });
+
+  res.json({
+    ...session,
+    lastMessage: lastMsg ? lastMsg.response || lastMsg.message : '',
+    messageCount: count,
+  });
+});
+
+// @desc    Delete a conversation session
+// @route   DELETE /api/fynn/sessions/:id
+// @access  Private
+const deleteFynnSession = asyncHandler(async (req, res) => {
+  const userId = req.user._id;
+  const { id } = req.params;
+
+  const session = await FynnSession.findOneAndDelete({ _id: id, userId });
+  if (!session) {
+    return res.status(404).json({ message: 'Session not found' });
+  }
+
+  // Delete all conversations in this session
+  await FynnConversation.deleteMany({ userId, sessionId: id });
+
+  // If this was the last active session, clear lastActiveSessionId in FynnState
+  const fynnState = await FynnState.findOne({ userId });
+  if (fynnState && fynnState.lastActiveSessionId?.toString() === id) {
+    fynnState.lastActiveSessionId = undefined;
+    await fynnState.save();
+  }
+
+  res.json({ message: 'Session and messages deleted successfully' });
+});
+
 // @desc    Get past chat history
 // @route   GET /api/fynn/history
 // @access  Private
 const getFynnHistory = asyncHandler(async (req, res) => {
   const userId = req.user._id;
-  const history = await FynnConversation.find({ userId })
-    .sort({ createdAt: 1 }) // Chronological order for messages list
-    .limit(50);
-  res.json(history);
+  const { sessionId } = req.query;
+
+  // Resolve the active session
+  const activeSession = await resolveSession(userId, sessionId);
+
+  // Fetch conversations belonging only to this session
+  const history = await FynnConversation.find({ userId, sessionId: activeSession._id })
+    .sort({ createdAt: 1 }) // Chronological order
+    .limit(100);
+
+  res.json({
+    activeSession,
+    messages: history
+  });
 });
 
 // @desc    Post chat message to Fynn AI Companion
@@ -93,22 +291,60 @@ const getFynnHistory = asyncHandler(async (req, res) => {
 // @access  Private
 const chatFynn = asyncHandler(async (req, res) => {
   const userId = req.user._id;
-  const { message, requestId } = req.body;
+  const { message, requestId, sessionId } = req.body;
 
   if (!message || message.trim() === '') {
     return res.status(400).json({ message: 'Message text is required' });
   }
 
-  const result = await fynnAIService.generateResponse(userId, message, requestId);
-  res.json(result);
+  // Resolve the active session
+  const activeSession = await resolveSession(userId, sessionId);
+
+  // Generate response via the single-pass orchestrator
+  const result = await fynnOrchestrator.processMessage(userId, message, requestId, activeSession._id);
+  
+  res.json({
+    ...result,
+    activeSession
+  });
 });
 
-// @desc    Get weekly financial AI review
+// @desc    Post chat message to Fynn AI Companion with SSE streaming output
+// @route   POST /api/fynn/chat/stream
+// @access  Private
+const chatFynnStream = asyncHandler(async (req, res) => {
+  const userId = req.user._id;
+  const { message, requestId, sessionId } = req.body;
+
+  if (!message || message.trim() === '') {
+    return res.status(400).json({ message: 'Message text is required' });
+  }
+
+  // Set SSE Headers
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+
+  const activeSession = await resolveSession(userId, sessionId);
+
+  const result = await fynnOrchestrator.processStreamingMessage(
+    userId,
+    message,
+    requestId,
+    activeSession._id,
+    (chunk) => {
+      res.write(`data: ${JSON.stringify({ chunk, done: false })}\n\n`);
+    }
+  );
+
+  res.write(`data: ${JSON.stringify({ result: { ...result, activeSession }, done: true })}\n\n`);
+  res.end();
+});
 // @route   GET /api/fynn/review/weekly
 // @access  Private
 const getWeeklyReview = asyncHandler(async (req, res) => {
   const userId = req.user._id;
-  const review = await fynnAIService.getWeeklyReview(userId);
+  const review = await fynnOrchestrator.getWeeklyReview(userId);
   res.json(review);
 });
 
@@ -117,7 +353,7 @@ const getWeeklyReview = asyncHandler(async (req, res) => {
 // @access  Private
 const getMonthlyReview = asyncHandler(async (req, res) => {
   const userId = req.user._id;
-  const review = await fynnAIService.getMonthlyReview(userId);
+  const review = await fynnOrchestrator.getMonthlyReview(userId);
   res.json(review);
 });
 
@@ -229,6 +465,7 @@ module.exports = {
   getFynnInsights,
   getFynnHistory,
   chatFynn,
+  chatFynnStream,
   getWeeklyReview,
   getMonthlyReview,
   clearFynnHistory,
@@ -237,4 +474,8 @@ module.exports = {
   updateFynnMemory,
   deleteFynnMemory,
   clearFynnMemories,
+  getFynnSessions,
+  createFynnSession,
+  updateFynnSession,
+  deleteFynnSession,
 };

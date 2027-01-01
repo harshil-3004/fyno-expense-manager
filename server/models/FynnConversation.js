@@ -8,6 +8,11 @@ const fynnConversationSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    sessionId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'FynnSession',
+      index: true,
+    },
     message: {
       type: String,
       required: true,

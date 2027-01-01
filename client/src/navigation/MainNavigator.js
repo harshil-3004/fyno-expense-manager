@@ -1,10 +1,10 @@
 import React from 'react';
-import { View, Pressable, StyleSheet, Platform } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme';
+import FloatingGlassTabBar from '../components/navigation/FloatingGlassTabBar';
+import { TabBarScrollProvider } from '../context/TabBarScrollContext';
 import FynnFAB from '../components/fynn/FynnFAB';
 import FynnChatScreen from '../screens/fynn/FynnChatScreen';
 
@@ -23,119 +23,57 @@ import AboutScreen from '../screens/settings/AboutScreen';
 import BudgetScreen from '../screens/plan/BudgetScreen';
 import GoalScreen from '../screens/plan/GoalScreen';
 import ExportScreen from '../screens/settings/ExportScreen';
+import SecurityScreen from '../screens/settings/SecurityScreen';
+import DailyReminderScreen from '../screens/settings/DailyReminderScreen';
+import UpcomingFeaturesScreen from '../screens/settings/UpcomingFeaturesScreen';
+import ReceiptScannerScreen from '../screens/receipt/ReceiptScannerScreen';
+import ReceiptReviewScreen from '../screens/receipt/ReceiptReviewScreen';
+import StreakScreen from '../screens/pulse/StreakScreen';
+import FinancePreferencesScreen from '../screens/settings/FinancePreferencesScreen';
+import AIPrivacyScreen from '../screens/settings/AIPrivacyScreen';
+import NotificationsScreen from '../screens/settings/NotificationsScreen';
+import StorageScreen from '../screens/settings/StorageScreen';
+import AdvancedAccountScreen from '../screens/settings/AdvancedAccountScreen';
+import NotificationCenterScreen from '../screens/settings/NotificationCenterScreen';
+import DailyCheckInScreen from '../screens/pulse/DailyCheckInScreen';
+import DailyCheckInReminderScreen from '../screens/settings/DailyCheckInReminderScreen';
+import AccountHubScreen from '../screens/settings/AccountHubScreen';
+import FinanceHubScreen from '../screens/settings/FinanceHubScreen';
+import AIHubScreen from '../screens/settings/AIHubScreen';
+import NotificationsHubScreen from '../screens/settings/NotificationsHubScreen';
+import AppearanceHubScreen from '../screens/settings/AppearanceHubScreen';
+import UpdatesHubScreen from '../screens/settings/UpdatesHubScreen';
+import ContactFynoScreen from '../screens/support/ContactFynoScreen';
+import SupportFormScreen from '../screens/support/SupportFormScreen';
+import SupportInboxScreen from '../screens/support/SupportInboxScreen';
+import SupportTicketDetailScreen from '../screens/support/SupportTicketDetailScreen';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
 
-// Custom tab bar with floating add button
-const CustomTabBar = ({ state, descriptors, navigation }) => {
-  const { colors, shadows, spacing, borderRadius, typography, fontSize } = useTheme();
-  const insets = useSafeAreaInsets();
-
-  return (
-    <View
-      style={[
-        styles.tabBar,
-        {
-          backgroundColor: colors.tabBar,
-          paddingBottom: insets.bottom || spacing.sm,
-          borderTopColor: colors.border,
-          borderTopWidth: 0.5,
-          ...shadows.md,
-        },
-      ]}
-    >
-      {state.routes.map((route, index) => {
-        const { options } = descriptors[route.key];
-        const isFocused = state.index === index;
-        const isAddButton = route.name === 'Add';
-
-        const iconMap = {
-          Pulse: isFocused ? 'pulse' : 'pulse-outline',
-          History: isFocused ? 'time' : 'time-outline',
-          Add: 'add',
-          Insights: isFocused ? 'bulb' : 'bulb-outline',
-          Settings: isFocused ? 'settings' : 'settings-outline',
-        };
-
-        const onPress = () => {
-          const event = navigation.emit({
-            type: 'tabPress',
-            target: route.key,
-            canPreventDefault: true,
-          });
-          if (!isFocused && !event.defaultPrevented) {
-            navigation.navigate(route.name);
-          }
-        };
-
-        if (isAddButton) {
-          return (
-            <Pressable
-              key={route.key}
-              onPress={onPress}
-              style={({ pressed }) => [
-                styles.addButton,
-                {
-                  backgroundColor: colors.accent,
-                  width: 54,
-                  height: 54,
-                  borderRadius: 27,
-                  marginTop: -20,
-                  transform: [{ scale: pressed ? 0.9 : 1 }],
-                  ...shadows.lg,
-                },
-              ]}
-            >
-              <Ionicons name="add" size={30} color={colors.primary} />
-            </Pressable>
-          );
-        }
-
-        return (
-          <Pressable key={route.key} onPress={onPress} style={styles.tabItem}>
-            <Ionicons
-              name={iconMap[route.name]}
-              size={22}
-              color={isFocused ? colors.tabBarActive : colors.tabBarInactive}
-            />
-            <View
-              style={[
-                styles.tabDot,
-                {
-                  backgroundColor: isFocused ? colors.tabBarActive : 'transparent',
-                  marginTop: 4,
-                },
-              ]}
-            />
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-};
-
 const TabNavigator = () => {
   return (
-    <Tab.Navigator
-      tabBar={(props) => <CustomTabBar {...props} />}
-      screenOptions={{ headerShown: false }}
-    >
-      <Tab.Screen name="Pulse" component={PulseScreen} />
-      <Tab.Screen name="History" component={HistoryScreen} />
-      <Tab.Screen
-        name="Add"
-        component={View}
-        listeners={({ navigation }) => ({
-          tabPress: (e) => {
-            e.preventDefault();
-            navigation.navigate('AddTransaction');
-          },
-        })}
-      />
-      <Tab.Screen name="Insights" component={InsightsScreen} />
-      <Tab.Screen name="Settings" component={SettingsScreen} />
-    </Tab.Navigator>
+    <TabBarScrollProvider>
+      <Tab.Navigator
+        tabBar={(props) => <FloatingGlassTabBar {...props} />}
+        screenOptions={{ headerShown: false }}
+      >
+        <Tab.Screen name="Pulse" component={PulseScreen} />
+        <Tab.Screen name="History" component={HistoryScreen} />
+        <Tab.Screen
+          name="Add"
+          component={View}
+          listeners={({ navigation }) => ({
+            tabPress: (e) => {
+              e.preventDefault();
+              navigation.navigate('AddTransaction');
+            },
+          })}
+        />
+        <Tab.Screen name="Insights" component={InsightsScreen} />
+        <Tab.Screen name="Settings" component={SettingsScreen} />
+      </Tab.Navigator>
+    </TabBarScrollProvider>
   );
 };
 
@@ -160,6 +98,27 @@ const FynnAbout = withFynn(AboutScreen);
 const FynnBudget = withFynn(BudgetScreen);
 const FynnGoal = withFynn(GoalScreen);
 const FynnExport = withFynn(ExportScreen);
+const FynnReceiptReview = withFynn(ReceiptReviewScreen);
+const FynnSecurity = withFynn(SecurityScreen);
+const FynnDailyReminder = withFynn(DailyReminderScreen);
+const FynnDailyCheckInReminder = withFynn(DailyCheckInReminderScreen);
+const FynnUpcomingFeatures = withFynn(UpcomingFeaturesScreen);
+const FynnStreak = withFynn(StreakScreen);
+const FynnFinancePreferences = withFynn(FinancePreferencesScreen);
+const FynnAIPrivacy = withFynn(AIPrivacyScreen);
+const FynnNotifications = withFynn(NotificationsScreen);
+const FynnStorage = withFynn(StorageScreen);
+const FynnAdvancedAccount = withFynn(AdvancedAccountScreen);
+const FynnAccountHub = withFynn(AccountHubScreen);
+const FynnFinanceHub = withFynn(FinanceHubScreen);
+const FynnAIHub = withFynn(AIHubScreen);
+const FynnNotificationsHub = withFynn(NotificationsHubScreen);
+const FynnAppearanceHub = withFynn(AppearanceHubScreen);
+const FynnUpdatesHub = withFynn(UpdatesHubScreen);
+const FynnContactFyno = withFynn(ContactFynoScreen);
+const FynnSupportForm = withFynn(SupportFormScreen);
+const FynnSupportInbox = withFynn(SupportInboxScreen);
+const FynnSupportTicketDetail = withFynn(SupportTicketDetailScreen);
 
 const MainNavigator = () => {
   return (
@@ -170,6 +129,16 @@ const MainNavigator = () => {
           name="AddTransaction"
           component={FynnAddTransaction}
           options={{ animation: 'slide_from_bottom', presentation: 'modal' }}
+        />
+        <Stack.Screen
+          name="ReceiptScanner"
+          component={ReceiptScannerScreen}
+          options={{ animation: 'slide_from_bottom', presentation: 'fullScreenModal' }}
+        />
+        <Stack.Screen
+          name="ReceiptReview"
+          component={FynnReceiptReview}
+          options={{ animation: 'slide_from_right' }}
         />
         <Stack.Screen
           name="TransactionDetail"
@@ -226,32 +195,121 @@ const MainNavigator = () => {
           component={FynnExport}
           options={{ animation: 'slide_from_right' }}
         />
+        <Stack.Screen
+          name="Security"
+          component={FynnSecurity}
+          options={{ animation: 'slide_from_right' }}
+        />
+        <Stack.Screen
+          name="DailyReminder"
+          component={FynnDailyReminder}
+          options={{ animation: 'slide_from_right' }}
+        />
+        <Stack.Screen
+          name="DailyCheckInReminder"
+          component={FynnDailyCheckInReminder}
+          options={{ animation: 'slide_from_right' }}
+        />
+        <Stack.Screen
+          name="UpcomingFeatures"
+          component={FynnUpcomingFeatures}
+          options={{ animation: 'slide_from_right' }}
+        />
+        <Stack.Screen
+          name="Streak"
+          component={FynnStreak}
+          options={{ animation: 'slide_from_right' }}
+        />
+        <Stack.Screen
+          name="DailyCheckIn"
+          component={DailyCheckInScreen}
+          options={{ animation: 'slide_from_bottom' }}
+        />
+        <Stack.Screen
+          name="FinancePreferences"
+          component={FynnFinancePreferences}
+          options={{ animation: 'slide_from_right' }}
+        />
+        <Stack.Screen
+          name="AIPrivacy"
+          component={FynnAIPrivacy}
+          options={{ animation: 'slide_from_right' }}
+        />
+        <Stack.Screen
+          name="Notifications"
+          component={FynnNotifications}
+          options={{ animation: 'slide_from_right' }}
+        />
+        <Stack.Screen
+          name="Storage"
+          component={FynnStorage}
+          options={{ animation: 'slide_from_right' }}
+        />
+        <Stack.Screen
+          name="AdvancedAccount"
+          component={FynnAdvancedAccount}
+          options={{ animation: 'slide_from_right' }}
+        />
+        <Stack.Screen
+          name="NotificationCenter"
+          component={NotificationCenterScreen}
+          options={{ animation: 'slide_from_right' }}
+        />
+        <Stack.Screen
+          name="AccountHub"
+          component={FynnAccountHub}
+          options={{ animation: 'slide_from_right' }}
+        />
+        <Stack.Screen
+          name="FinanceHub"
+          component={FynnFinanceHub}
+          options={{ animation: 'slide_from_right' }}
+        />
+        <Stack.Screen
+          name="AIHub"
+          component={FynnAIHub}
+          options={{ animation: 'slide_from_right' }}
+        />
+        <Stack.Screen
+          name="NotificationsHub"
+          component={FynnNotificationsHub}
+          options={{ animation: 'slide_from_right' }}
+        />
+        <Stack.Screen
+          name="AppearanceHub"
+          component={FynnAppearanceHub}
+          options={{ animation: 'slide_from_right' }}
+        />
+        <Stack.Screen
+          name="UpdatesHub"
+          component={FynnUpdatesHub}
+          options={{ animation: 'slide_from_right' }}
+        />
+        <Stack.Screen
+          name="ContactFyno"
+          component={FynnContactFyno}
+          options={{ animation: 'slide_from_right' }}
+        />
+        <Stack.Screen
+          name="SupportForm"
+          component={FynnSupportForm}
+          options={{ animation: 'slide_from_bottom', presentation: 'modal' }}
+        />
+        <Stack.Screen
+          name="SupportInbox"
+          component={FynnSupportInbox}
+          options={{ animation: 'slide_from_right' }}
+        />
+        <Stack.Screen
+          name="SupportTicketDetail"
+          component={FynnSupportTicketDetail}
+          options={{ animation: 'slide_from_right' }}
+        />
       </Stack.Navigator>
     </View>
   );
 };
 
-const styles = StyleSheet.create({
-  tabBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    alignItems: 'center',
-    paddingTop: 10,
-  },
-  tabItem: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: 4,
-  },
-  tabDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-  },
-  addButton: {
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-});
+const styles = StyleSheet.create({});
 
 export default MainNavigator;

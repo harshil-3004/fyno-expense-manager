@@ -2,19 +2,34 @@ import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import authService from '../../services/authService';
 import storage from '../../utils/storage';
 
-// Register
-export const register = createAsyncThunk(
-  'auth/register',
+// Register Request (Initiates OTP)
+export const registerRequest = createAsyncThunk(
+  'auth/registerRequest',
   async (data, { rejectWithValue }) => {
     try {
-      const response = await authService.register(data);
+      const response = await authService.registerRequest(data);
+      return response.data;
+    } catch (error) {
+      return rejectWithValue(
+        error.response?.data?.message || 'Registration request failed'
+      );
+    }
+  }
+);
+
+// Register Verify (Submits OTP to complete registration)
+export const registerVerify = createAsyncThunk(
+  'auth/registerVerify',
+  async (data, { rejectWithValue }) => {
+    try {
+      const response = await authService.registerVerify(data);
       const { user, token } = response.data;
       await storage.setToken(token);
       await storage.setUser(user);
       return { user, token };
     } catch (error) {
       return rejectWithValue(
-        error.response?.data?.message || 'Registration failed'
+        error.response?.data?.message || 'Verification failed'
       );
     }
   }
@@ -106,18 +121,30 @@ const authSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      // Register
-      .addCase(register.pending, (state) => {
+      // Register Request
+      .addCase(registerRequest.pending, (state) => {
         state.loading = true;
         state.error = null;
       })
-      .addCase(register.fulfilled, (state, action) => {
+      .addCase(registerRequest.fulfilled, (state) => {
+        state.loading = false;
+      })
+      .addCase(registerRequest.rejected, (state, action) => {
+        state.loading = false;
+        state.error = action.payload;
+      })
+      // Register Verify
+      .addCase(registerVerify.pending, (state) => {
+        state.loading = true;
+        state.error = null;
+      })
+      .addCase(registerVerify.fulfilled, (state, action) => {
         state.loading = false;
         state.user = action.payload.user;
         state.token = action.payload.token;
         state.isAuthenticated = true;
       })
-      .addCase(register.rejected, (state, action) => {
+      .addCase(registerVerify.rejected, (state, action) => {
         state.loading = false;
         state.error = action.payload;
       })

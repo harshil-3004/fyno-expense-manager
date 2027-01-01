@@ -8,6 +8,7 @@ import uiReducer from './slices/uiSlice';
 import fynnReducer from './slices/fynnSlice';
 import budgetReducer from './slices/budgetSlice';
 import goalReducer from './slices/goalSlice';
+import notificationReducer from './slices/notificationSlice';
 
 const store = configureStore({
   reducer: {
@@ -20,6 +21,7 @@ const store = configureStore({
     fynn: fynnReducer,
     budgets: budgetReducer,
     goals: goalReducer,
+    notifications: notificationReducer,
   },
   middleware: (getDefaultMiddleware) =>
     getDefaultMiddleware({

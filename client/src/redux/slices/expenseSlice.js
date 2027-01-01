@@ -1,5 +1,6 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import expenseService from '../../services/expenseService';
+import { fetchSummary } from './dashboardSlice';
 
 export const fetchExpenses = createAsyncThunk(
   'expenses/fetchAll',
@@ -19,6 +20,7 @@ export const createExpense = createAsyncThunk(
     try {
       const response = await expenseService.create(data);
       dispatch(fetchExpenses({ sort: '-date', limit: 50 }));
+      dispatch(fetchSummary());
       return response.data;
     } catch (error) {
       return rejectWithValue(error.response?.data?.message || 'Failed to create expense');
@@ -32,6 +34,7 @@ export const updateExpense = createAsyncThunk(
     try {
       const response = await expenseService.update(id, data);
       dispatch(fetchExpenses({ sort: '-date', limit: 50 }));
+      dispatch(fetchSummary());
       return response.data;
     } catch (error) {
       return rejectWithValue(error.response?.data?.message || 'Failed to update expense');
@@ -44,7 +47,7 @@ export const deleteExpense = createAsyncThunk(
   async (id, { dispatch, rejectWithValue }) => {
     try {
       await expenseService.delete(id);
-      dispatch(fetchExpenses({ sort: '-date', limit: 50 }));
+      dispatch(fetchSummary());
       return id;
     } catch (error) {
       return rejectWithValue(error.response?.data?.message || 'Failed to delete expense');

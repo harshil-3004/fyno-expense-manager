@@ -1,3 +1,7 @@
+/**
+ * @deprecated — Replaced by transactionSchema.js
+ * Kept for reference only. Do not import in new code.
+ */
 const mongoose = require('mongoose');
 
 /**
@@ -97,18 +101,25 @@ class AiValidationLayer {
       category = category.trim();
       if (tx.type === 'expense') {
         let normCat = category.toLowerCase();
-        if (normCat === 'transport') normCat = 'travel';
+        if (['food', 'food & drinks', 'dining', 'groceries', 'grocery', 'restaurant', 'cafe', 'paneer', 'snacks', 'meal'].includes(normCat)) normCat = 'food';
+        else if (['travel', 'transport', 'fuel', 'petrol', 'diesel', 'cab', 'uber', 'ola', 'taxi', 'bus', 'train', 'flight', 'metro'].includes(normCat)) normCat = 'travel';
+        else if (['shopping', 'clothes', 'clothing', 'shoes', 'fashion', 'amazon', 'flipkart', 'zudio', 'electronics'].includes(normCat)) normCat = 'shopping';
+        else if (['bills', 'bills & utilities', 'bills & utility', 'utility', 'recharge', 'mobile', 'wifi', 'electricity', 'water', 'rent', 'broadband'].includes(normCat)) normCat = 'bills';
+        else if (['entertainment', 'subscriptions', 'movie', 'movies', 'netflix', 'spotify', 'game', 'games'].includes(normCat)) normCat = 'entertainment';
+        else if (['health', 'healthcare', 'medicine', 'medicines', 'doctor', 'hospital', 'pharmacy', 'medical', 'gym'].includes(normCat)) normCat = 'health';
+        else if (['education', 'books', 'book', 'school', 'college', 'tuition', 'course'].includes(normCat)) normCat = 'education';
+        
         if (!this.validExpenseCategories.includes(normCat)) {
           normCat = 'other';
         }
         category = normCat;
       } else {
-        let normCat = category.charAt(0).toUpperCase() + category.slice(1).toLowerCase();
-        if (normCat === 'Other income' || normCat === 'Other_income') normCat = 'Other';
-        if (!this.validIncomeCategories.includes(normCat)) {
-          normCat = 'Other';
-        }
-        category = normCat;
+        let normCat = category.toLowerCase();
+        let canonicalInc = 'Other';
+        if (['salary', 'paycheck', 'stipend', 'wages'].includes(normCat)) canonicalInc = 'Salary';
+        else if (['investment', 'stock', 'dividend', 'interest', 'crypto'].includes(normCat)) canonicalInc = 'Investment';
+        else if (['transfer', 'remittance', 'wire', 'friend repayment', 'repayment'].includes(normCat)) canonicalInc = 'Transfer';
+        category = canonicalInc;
       }
 
       // Optional date validation
@@ -403,6 +414,12 @@ class AiValidationLayer {
     }
     if (partialData.date) {
       cleanedPartial.date = partialData.date;
+    }
+    if (partialData.amount) {
+      const amount = Number(partialData.amount);
+      if (!isNaN(amount) && amount > 0) {
+        cleanedPartial.amount = amount;
+      }
     }
 
     return {

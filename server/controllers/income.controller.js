@@ -2,6 +2,7 @@ const { validationResult } = require('express-validator');
 const Income = require('../models/Income');
 const asyncHandler = require('../middleware/asyncHandler');
 const { updateStreak } = require('../services/streak.service');
+const FinancialContextBuilder = require('../services/ai/FinancialContextBuilder');
 
 /**
  * @desc    Create income
@@ -19,8 +20,9 @@ const createIncome = asyncHandler(async (req, res) => {
     ...req.body,
   });
 
-  // Update tracking streak
+  // Update tracking streak & invalidate cache
   await updateStreak(req.user._id);
+  FinancialContextBuilder.invalidateCache(req.user._id);
 
   res.status(201).json(income);
 });
@@ -95,6 +97,8 @@ const updateIncome = asyncHandler(async (req, res) => {
     return res.status(404).json({ message: 'Income not found' });
   }
 
+  FinancialContextBuilder.invalidateCache(req.user._id);
+
   res.json(income);
 });
 
@@ -112,6 +116,8 @@ const deleteIncome = asyncHandler(async (req, res) => {
   if (!income) {
     return res.status(404).json({ message: 'Income not found' });
   }
+
+  FinancialContextBuilder.invalidateCache(req.user._id);
 
   res.json({ message: 'Income removed' });
 });

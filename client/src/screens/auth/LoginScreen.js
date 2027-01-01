@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
-import { View, Text, ScrollView, KeyboardAvoidingView, Platform, StyleSheet } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, ScrollView, KeyboardAvoidingView, Platform, StyleSheet, Pressable } from 'react-native';
 import { useTheme } from '../../theme';
 import { useDispatch, useSelector } from 'react-redux';
 import { login, clearError } from '../../redux/slices/authSlice';
 import Input from '../../components/ui/Input';
 import Button from '../../components/ui/Button';
+import appSettingsService from '../../services/appSettingsService';
+import AlertModal from '../../components/ui/AlertModal';
 
 const LoginScreen = ({ navigation }) => {
   const { colors, spacing, typography, fontSize } = useTheme();
@@ -14,6 +16,16 @@ const LoginScreen = ({ navigation }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState({});
+  const [enableReg, setEnableReg] = useState(true);
+  const [showRegBlocker, setShowRegBlocker] = useState(false);
+
+  useEffect(() => {
+    const checkReg = async () => {
+      const settings = await appSettingsService.getSettings();
+      setEnableReg(settings.enableRegistration);
+    };
+    checkReg();
+  }, []);
 
   const validate = () => {
     const e = {};
@@ -99,6 +111,15 @@ const LoginScreen = ({ navigation }) => {
             error={errors.password}
           />
 
+          <Pressable
+            onPress={() => navigation.navigate('ForgotPassword')}
+            style={{ alignSelf: 'flex-end', marginBottom: spacing.lg, marginTop: -spacing.xs }}
+          >
+            <Text style={{ fontFamily: typography.bodyMedium.fontFamily, fontSize: fontSize.sm, color: colors.accent }}>
+              Forgot Password?
+            </Text>
+          </Pressable>
+
           <Button
             title="Sign In"
             onPress={handleLogin}
@@ -119,7 +140,13 @@ const LoginScreen = ({ navigation }) => {
               Don't have an account?{' '}
             </Text>
             <Text
-              onPress={() => navigation.navigate('Register')}
+              onPress={() => {
+                if (!enableReg) {
+                  setShowRegBlocker(true);
+                  return;
+                }
+                navigation.navigate('Register');
+              }}
               style={{
                 fontFamily: typography.bodySemiBold.fontFamily,
                 fontSize: fontSize.md,
@@ -131,6 +158,14 @@ const LoginScreen = ({ navigation }) => {
           </View>
         </View>
       </ScrollView>
+      <AlertModal
+        visible={showRegBlocker}
+        title="Registration Suspended"
+        message="New user registrations are currently disabled by the administrator. Please check back later!"
+        icon="🔒"
+        buttonText="Close"
+        onClose={() => setShowRegBlocker(false)}
+      />
     </KeyboardAvoidingView>
   );
 };

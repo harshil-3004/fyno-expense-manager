@@ -4,7 +4,8 @@ const DailyReflection = require('../models/DailyReflection');
 const Budget = require('../models/Budget');
 const Goal = require('../models/Goal');
 const asyncHandler = require('../middleware/asyncHandler');
-const { getStreak, updateStreak } = require('../services/streak.service');
+const { getStreak } = require('../services/streak.service');
+const financialCalculationService = require('../services/financialCalculation.service');
 const mongoose = require('mongoose');
 
 /**
@@ -13,39 +14,11 @@ const mongoose = require('mongoose');
  * @access  Private
  */
 const getSummary = asyncHandler(async (req, res) => {
-  const userId = new mongoose.Types.ObjectId(req.user._id);
-  const now = new Date();
-  const currentMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const userId = req.user._id;
 
-  // Total income & expenses (all time)
-  const [totalExpenseAgg] = await Expense.aggregate([
-    { $match: { userId } },
-    { $group: { _id: null, total: { $sum: '$amount' } } },
-  ]);
-
-  const [totalIncomeAgg] = await Income.aggregate([
-    { $match: { userId } },
-    { $group: { _id: null, total: { $sum: '$amount' } } },
-  ]);
-
-  const totalExpenses = totalExpenseAgg?.total || 0;
-  const totalIncome = totalIncomeAgg?.total || 0;
-  const balance = totalIncome - totalExpenses;
-
-  // Monthly snapshot
-  const [monthlyExpenseAgg] = await Expense.aggregate([
-    { $match: { userId, date: { $gte: currentMonthStart } } },
-    { $group: { _id: null, total: { $sum: '$amount' } } },
-  ]);
-
-  const [monthlyIncomeAgg] = await Income.aggregate([
-    { $match: { userId, date: { $gte: currentMonthStart } } },
-    { $group: { _id: null, total: { $sum: '$amount' } } },
-  ]);
-
-  const monthlyExpenses = monthlyExpenseAgg?.total || 0;
-  const monthlyIncome = monthlyIncomeAgg?.total || 0;
-  const monthlySavings = monthlyIncome - monthlyExpenses;
+  // Single Source of Truth: All Time & Monthly summaries from FinancialCalculationService
+  const allTimeSummary = await financialCalculationService.calculateSummary(userId, { timeframe: 'all' });
+  const monthlySummary = await financialCalculationService.calculateSummary(userId, { timeframe: 'thisMonth' });
 
   // Recent 5 transactions (expenses + income merged and sorted)
   const recentExpenses = await Expense.find({ userId })
@@ -66,7 +39,7 @@ const getSummary = asyncHandler(async (req, res) => {
     .slice(0, 5);
 
   // Tracking streak
-  const streak = await getStreak(req.user._id);
+  const streak = await getStreak(userId);
 
   // Today's reflection
   const today = new Date();
@@ -75,46 +48,32 @@ const getSummary = asyncHandler(async (req, res) => {
   tomorrow.setDate(tomorrow.getDate() + 1);
 
   const todayReflection = await DailyReflection.findOne({
-    userId: req.user._id,
+    userId,
     date: { $gte: today, $lt: tomorrow },
   });
 
-  // Active goals: count of goals where currentAmount < targetAmount
+  // Active goals count
   const activeGoalsCount = await Goal.countDocuments({
-    userId: req.user._id,
+    userId,
     $expr: { $lt: ['$currentAmount', '$targetAmount'] },
   });
 
-  // Near limit budgets: count of current month's budgets where utilization is >= 75%
+  // Near limit budgets count
+  const now = new Date();
   const budgets = await Budget.find({
-    userId: req.user._id,
-    month: currentMonthStart.getMonth() + 1,
-    year: currentMonthStart.getFullYear(),
+    userId,
+    month: now.getMonth() + 1,
+    year: now.getFullYear(),
   });
 
-  const monthExpensesAgg = await Expense.aggregate([
-    {
-      $match: {
-        userId: new mongoose.Types.ObjectId(req.user._id),
-        date: { $gte: currentMonthStart },
-      },
-    },
-    {
-      $group: {
-        _id: '$category',
-        totalSpent: { $sum: '$amount' },
-      },
-    },
-  ]);
-
   const spentMap = {};
-  monthExpensesAgg.forEach((item) => {
-    spentMap[item._id] = item.totalSpent;
+  monthlySummary.categoryBreakdown.forEach((item) => {
+    spentMap[item.category.toLowerCase()] = item.amount;
   });
 
   let nearLimitBudgets = 0;
   budgets.forEach((budget) => {
-    const spent = spentMap[budget.category] || 0;
+    const spent = spentMap[budget.category.toLowerCase()] || 0;
     const usagePercent = budget.monthlyLimit > 0 ? (spent / budget.monthlyLimit) * 100 : 0;
     if (usagePercent >= 75) {
       nearLimitBudgets++;
@@ -122,15 +81,18 @@ const getSummary = asyncHandler(async (req, res) => {
   });
 
   res.json({
-    balance,
-    totalIncome,
-    totalExpenses,
-    savings: balance,
+    balance: allTimeSummary.netBalance,
+    totalIncome: allTimeSummary.totalIncome,
+    totalExpenses: allTimeSummary.totalExpense,
+    savings: allTimeSummary.netBalance,
+    savingsRate: allTimeSummary.savingsRate,
     monthly: {
-      income: monthlyIncome,
-      expenses: monthlyExpenses,
-      savings: monthlySavings,
+      income: monthlySummary.totalIncome,
+      expenses: monthlySummary.totalExpense,
+      savings: monthlySummary.netBalance,
+      savingsRate: monthlySummary.savingsRate,
     },
+    categoryBreakdown: monthlySummary.categoryBreakdown,
     recentTransactions,
     streak,
     todayReflection: todayReflection || null,
@@ -156,7 +118,6 @@ const submitReflection = asyncHandler(async (req, res) => {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  // Upsert: create or update today's reflection
   const reflection = await DailyReflection.findOneAndUpdate(
     {
       userId: req.user._id,
@@ -174,9 +135,6 @@ const submitReflection = asyncHandler(async (req, res) => {
       setDefaultsOnInsert: true,
     }
   );
-
-  // Update tracking streak (reflection counts as activity)
-  await updateStreak(req.user._id);
 
   res.json(reflection);
 });

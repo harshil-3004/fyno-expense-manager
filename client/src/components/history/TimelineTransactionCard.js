@@ -5,8 +5,10 @@ import { getCategoryById } from '../../constants/categories';
 import { formatCurrency } from '../../utils/formatCurrency';
 import { formatTime } from '../../utils/formatDate';
 import SourceBadge from '../ui/SourceBadge';
+import MoneyText from '../ui/MoneyText';
+import SwipeableRow from '../ui/SwipeableRow';
 
-const TimelineTransactionCard = ({ transaction, currency = 'INR', onPress, index = 0 }) => {
+const TimelineTransactionCard = ({ transaction, currency = 'INR', onPress, onEdit, onDelete, index = 0 }) => {
   const { colors, spacing, typography, fontSize, borderRadius, shadows } = useTheme();
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(12)).current;
@@ -48,97 +50,100 @@ const TimelineTransactionCard = ({ transaction, currency = 'INR', onPress, index
         transform: [{ translateY: slideAnim }],
       }}
     >
-      <Pressable
-        onPress={() => onPress?.(transaction)}
-        style={({ pressed }) => [
-          styles.card,
-          {
-            backgroundColor: colors.surface,
-            borderRadius: borderRadius.lg,
-            marginHorizontal: spacing.xl,
-            marginBottom: spacing.sm,
-            padding: spacing.base,
-            opacity: pressed ? 0.85 : 1,
-            borderWidth: 1,
-            borderColor: colors.border,
-          },
-          shadows.sm,
-        ]}
-        accessibilityRole="button"
-        accessibilityLabel={`${title}, ${amountPrefix}${formatCurrency(transaction.amount, currency)}, ${time}`}
-      >
-        {/* Category Icon */}
-        <View
-          style={[
-            styles.iconContainer,
+      <SwipeableRow onEdit={onEdit} onDelete={onDelete}>
+        <Pressable
+          onPress={() => onPress?.(transaction)}
+          style={({ pressed }) => [
+            styles.card,
             {
-              backgroundColor: iconBgColor,
-              borderRadius: borderRadius.md,
-              width: 44,
-              height: 44,
+              backgroundColor: colors.surface,
+              borderRadius: borderRadius.lg,
+              marginHorizontal: spacing.xl,
+              marginBottom: spacing.sm,
+              padding: spacing.base,
+              opacity: pressed ? 0.85 : 1,
+              borderWidth: 0, // Borderless for premium card design
             },
+            shadows.sm,
           ]}
+          accessibilityRole="button"
+          accessibilityLabel={`${title}, ${amountPrefix}${formatCurrency(transaction.amount, currency)}, ${time}`}
         >
-          <Text style={{ fontSize: 20 }}>{iconEmoji}</Text>
-        </View>
-
-        {/* Center: Title, Description, Time */}
-        <View style={styles.details}>
-          <Text
-            style={{
-              fontFamily: typography.bodyMedium.fontFamily,
-              fontSize: fontSize.base,
-              color: colors.textPrimary,
-            }}
-            numberOfLines={1}
+          {/* Category Icon */}
+          <View
+            style={[
+              styles.iconContainer,
+              {
+                backgroundColor: iconBgColor,
+                borderRadius: borderRadius.md,
+                width: 44,
+                height: 44,
+              },
+            ]}
           >
-            {title}
-          </Text>
+            <Text style={{ fontSize: 20 }}>{iconEmoji}</Text>
+          </View>
 
-          <View style={styles.metaRow}>
-            {description ? (
+          {/* Center: Title, Description, Time */}
+          <View style={styles.details}>
+            <Text
+              style={{
+                fontFamily: typography.bodyMedium.fontFamily,
+                fontSize: fontSize.base,
+                color: colors.textPrimary,
+              }}
+              numberOfLines={1}
+            >
+              {title}
+            </Text>
+
+            <View style={styles.metaRow}>
+              {description ? (
+                <Text
+                  style={{
+                    fontFamily: typography.caption.fontFamily,
+                    fontSize: fontSize.xs,
+                    color: colors.textMuted,
+                    flex: 1,
+                  }}
+                  numberOfLines={1}
+                >
+                  {description}
+                </Text>
+              ) : null}
+
               <Text
                 style={{
                   fontFamily: typography.caption.fontFamily,
                   fontSize: fontSize.xs,
                   color: colors.textMuted,
-                  flex: 1,
+                  marginLeft: description ? spacing.sm : 0,
                 }}
-                numberOfLines={1}
               >
-                {description}
+                {time}
               </Text>
-            ) : null}
 
-            <Text
-              style={{
-                fontFamily: typography.caption.fontFamily,
-                fontSize: fontSize.xs,
-                color: colors.textMuted,
-                marginLeft: description ? spacing.sm : 0,
-              }}
-            >
-              {time}
-            </Text>
-
-            {transaction.source && (
-              <SourceBadge sourceId={transaction.source} style={{ marginLeft: spacing.sm }} />
-            )}
+              {transaction.source && (
+                <SourceBadge sourceId={transaction.source} style={{ marginLeft: spacing.sm }} />
+              )}
+            </View>
           </View>
-        </View>
 
-        {/* Amount */}
-        <Text
-          style={{
-            fontFamily: typography.bodySemiBold.fontFamily,
-            fontSize: fontSize.base,
-            color: amountColor,
-            marginLeft: spacing.sm,
-          }}
-        >
-          {amountPrefix}{formatCurrency(transaction.amount, currency)}
-        </Text>
-      </Pressable>
+          {/* Amount */}
+          <MoneyText
+            amount={transaction.amount}
+            currency={currency}
+            signed={true}
+            type={transaction.type}
+            style={{
+              fontFamily: typography.bodySemiBold.fontFamily,
+              fontSize: fontSize.base,
+              color: amountColor,
+              marginLeft: spacing.sm,
+            }}
+          />
+        </Pressable>
+      </SwipeableRow>
     </Animated.View>
   );
 };

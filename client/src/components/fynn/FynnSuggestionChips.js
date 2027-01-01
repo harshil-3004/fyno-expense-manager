@@ -6,8 +6,10 @@ import { useTheme } from '../../theme';
  * Fynn Suggestion Chips
  * Horizontal scrollable row of tappable suggestion chips
  */
-const FynnSuggestionChips = ({ suggestions, onPress }) => {
-  const { colors, borderRadius, spacing, fontSize, fontFamily } = useTheme();
+const FynnSuggestionChips = ({ suggestions, onPress, customColors }) => {
+  const theme = useTheme();
+  const colors = customColors || theme.colors;
+  const { borderRadius, spacing, fontSize, fontFamily } = theme;
 
   if (!suggestions || suggestions.length === 0) return null;
 

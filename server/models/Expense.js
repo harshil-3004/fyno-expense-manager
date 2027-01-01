@@ -11,7 +11,7 @@ const CATEGORIES = [
   'other',
 ];
 
-const SOURCES = ['manual', 'sms', 'notification', 'ocr', 'voice', 'ai'];
+const SOURCES = ['manual', 'sms', 'notification', 'ocr', 'receipt', 'voice', 'ai'];
 
 const expenseSchema = new mongoose.Schema(
   {
@@ -59,6 +59,28 @@ const expenseSchema = new mongoose.Schema(
       type: Number,
       default: 1.0,
     },
+    paymentMethod: {
+      type: String,
+      trim: true,
+    },
+    items: [
+      {
+        name: {
+          type: String,
+          required: true,
+        },
+        quantity: {
+          type: Number,
+          default: 1,
+        },
+        unitPrice: {
+          type: Number,
+        },
+        totalPrice: {
+          type: Number,
+        },
+      },
+    ],
   },
   {
     timestamps: true,

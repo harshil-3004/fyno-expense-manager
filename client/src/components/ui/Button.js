@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pressable, Text, StyleSheet, ActivityIndicator } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../theme';
 
 const Button = ({
@@ -76,7 +77,13 @@ const Button = ({
         <ActivityIndicator color={v.text} size="small" />
       ) : (
         <>
-          {icon}
+          {icon ? (
+            typeof icon === 'string' ? (
+              <Ionicons name={icon} size={s.fontSize + 2} color={v.text} style={{ marginRight: 8 }} />
+            ) : (
+              icon
+            )
+          ) : null}
           <Text
             style={[
               styles.text,
@@ -84,7 +91,7 @@ const Button = ({
                 color: v.text,
                 fontSize: s.fontSize,
                 fontFamily: typography.button.fontFamily,
-                marginLeft: icon ? 8 : 0,
+                marginLeft: 0,
               },
               textStyle,
             ]}

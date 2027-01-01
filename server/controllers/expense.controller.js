@@ -2,6 +2,7 @@ const { validationResult } = require('express-validator');
 const Expense = require('../models/Expense');
 const asyncHandler = require('../middleware/asyncHandler');
 const { updateStreak } = require('../services/streak.service');
+const FinancialContextBuilder = require('../services/ai/FinancialContextBuilder');
 const mongoose = require('mongoose');
 
 /**
@@ -20,8 +21,9 @@ const createExpense = asyncHandler(async (req, res) => {
     ...req.body,
   });
 
-  // Update tracking streak
+  // Update tracking streak & invalidate cache
   await updateStreak(req.user._id);
+  FinancialContextBuilder.invalidateCache(req.user._id);
 
   res.status(201).json(expense);
 });
@@ -127,6 +129,8 @@ const updateExpense = asyncHandler(async (req, res) => {
     return res.status(404).json({ message: 'Expense not found' });
   }
 
+  FinancialContextBuilder.invalidateCache(req.user._id);
+
   res.json(expense);
 });
 
@@ -144,6 +148,8 @@ const deleteExpense = asyncHandler(async (req, res) => {
   if (!expense) {
     return res.status(404).json({ message: 'Expense not found' });
   }
+
+  FinancialContextBuilder.invalidateCache(req.user._id);
 
   res.json({ message: 'Expense removed' });
 });

@@ -11,15 +11,24 @@ pnpm-lock.yaml.log
 
 # --- Environment Variables & Secrets ---
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-*.env
+.env.*
 **/.env
-**/.env.example
+**/.env.*
+*.env
 !**/.env.example
-**/.env*.local
+!.env.example
+secrets/
+**/secrets/
+*.secret
+credentials.json
+**/credentials.json
+serviceAccountKey*.json
+firebase-adminsdk*.json
+google-services.json
+**/google-services.json
+GoogleService-Info.plist
+**/GoogleService-Info.plist
+*.keystore
 
 # --- Logs & Diagnostics ---
 *.log
@@ -30,6 +39,9 @@ pnpm-debug.log*
 lerna-debug.log*
 logs/
 **/logs/
+*.pid
+*.seed
+*.pid.lock
 
 # --- OS / System Files ---
 .DS_Store
@@ -39,12 +51,16 @@ logs/
 .Trashes
 ehthumbs.db
 Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
 Icon?
 
-# --- IDEs, Editors & Tooling ---
+# --- IDEs, Editors & AI Tooling ---
 .vscode/
 !.vscode/extensions.json
 .idea/
+*.sublime-*
 *.suo
 *.ntvs*
 *.njsproj
@@ -56,25 +72,63 @@ Icon?
 .claude/
 .agents/
 AGENTS.md
+CLAUDE.md
+**/CLAUDE.md
+**/AGENTS.md
+
+# --- Build Outputs, Caches & Temp Files ---
+dist/
+**/dist/
+dist-ssr/
+**/dist-ssr/
+build/
+**/build/
+.cache/
+**/.cache/
+.vite/
+**/.vite/
+.turbo/
+.eslintcache
+tmp/
+**/tmp/
+temp/
+**/temp/
+uploads/
+**/uploads/
+*.dump
+*.sql
+*.sqlite
+*.sqlite3
 
 # --- Frontend (Expo & React Native) Specifics ---
 .expo/
+.expo-shared/
 **/client/.expo/
 **/client/dist/
 **/client/web-build/
 **/client/expo-env.d.ts
+web-build/
+**/web-build/
 
 # Native Mobile Directories & Build Artifacts (iOS/Android generated folders)
 **/client/ios/
 **/client/android/
 .kotlin/
+.gradle/
+**/.gradle/
 *.orig.*
 *.jks
 *.p8
 *.p12
 *.key
+*.crt
+*.cer
+*.pfx
 *.mobileprovision
 *.pem
+*.apk
+*.aab
+*.ipa
 *.tsbuildinfo
 .metro-health-check*
 ip.txt
@@ -84,3 +138,7 @@ ip.txt
 coverage/
 **/coverage/
 .nyc_output/
+
+# --- Ignored Sub-projects ---
+admin/
+website/

@@ -1,3 +1,7 @@
+/**
+ * @deprecated — Replaced by TransactionExecutor.js
+ * Transaction resolution is now integrated into the executor. Do not import in new code.
+ */
 const Expense = require('../../models/Expense');
 const Income = require('../../models/Income');
 
@@ -143,12 +147,13 @@ class TransactionResolver {
     }
 
     // Check if this is a Delete-All operation requiring confirmation
-    if (action === 'delete_transactions' && filter.all === true && !filter.description && !filter.category && !filter.amount && !filter.index) {
+    const isAllFlag = filter.all === true || filter.all === 'all' || filter.all === 'true';
+    if (action === 'delete_transactions' && isAllFlag && !filter.description && !filter.category && !filter.amount && !filter.index) {
       return { status: 'confirm_delete_all', matches: candidates };
     }
 
-    // If 'all' or today is specified, we want batch execution, so it is not ambiguous
-    if (filter.all === true || filter.dateFilter === 'today') {
+    // If 'all' or date filter is specified, we want batch execution, so it is not ambiguous
+    if (isAllFlag || filter.dateFilter === 'today' || filter.dateFilter === 'all') {
       return { status: 'resolved', matches: candidates };
     }
 

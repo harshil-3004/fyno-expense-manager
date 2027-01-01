@@ -36,6 +36,38 @@ const expenseValidation = [
     .optional()
     .isIn(SOURCES)
     .withMessage('Invalid source'),
+
+  body('paymentMethod')
+    .optional()
+    .trim()
+    .isString()
+    .withMessage('Payment method must be a string'),
+
+  body('items')
+    .optional()
+    .isArray()
+    .withMessage('Items must be an array'),
+
+  body('items.*.name')
+    .optional()
+    .trim()
+    .notEmpty()
+    .withMessage('Item name is required if item is provided'),
+
+  body('items.*.quantity')
+    .optional()
+    .isInt({ min: 1 })
+    .withMessage('Item quantity must be a positive integer'),
+
+  body('items.*.unitPrice')
+    .optional()
+    .isFloat({ min: 0 })
+    .withMessage('Item unit price must be a non-negative number'),
+
+  body('items.*.totalPrice')
+    .optional()
+    .isFloat({ min: 0 })
+    .withMessage('Item total price must be a non-negative number'),
 ];
 
 module.exports = { expenseValidation };
